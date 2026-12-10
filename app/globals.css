@@ -938,3 +938,10 @@ a.fileOpen:hover { text-decoration: underline; }
 @media print { .printHide { display: none; } }
 .armed { outline: 2px solid var(--bad); outline-offset: 1px; }
 .weaponTable .holder { display: block; line-height: 1.5; }
+/* weapon picker: the closed box shows only the number; the open list shows names */
+.weaponPick { position: relative; display: inline-block; }
+.weaponPick .weaponSelect { color: transparent; }
+.weaponPick .weaponSelect option { color: var(--ink); }
+.weaponPick .weaponSelect:disabled + .weaponShown, .weaponPick .weaponSelect:disabled { opacity: .6; }
+.weaponShown { position: absolute; z-index: 1; left: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; font-size: 13px; color: var(--ink); white-space: nowrap; }
+@media (max-width: 820px) { .weaponShown { font-size: 16px; } }
