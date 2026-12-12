@@ -7,7 +7,8 @@ import { go } from '../app-shell';
 import { Empty, Rsvp, Tag } from './ui';
 
 export default function Dashboard() {
-  const { me, isStaff, members, events, attendance, compliance, scores, courses, memberById, profiles } = useTeam();
+  const { me, isStaff, members, events, attendance, compliance, scores, courses, memberById, profiles, submissions } = useTeam();
+  const scoresWaiting = submissions.filter(s => s.status === 'pending').length;
   const pendingSignups = profiles.filter(p => p.pending && !p.approved).length;
   const today = todayISO();
   const upcoming = events.filter(e => (e.end_date ?? e.start_date) >= today).slice(0, 5);
@@ -15,6 +16,7 @@ export default function Dashboard() {
   const active = members.filter(m => m.team_status === 'Active' || m.team_status === 'New');
   const fy = fiscalYear(today);
   const fyPractices = events.filter(e => e.kind !== 'match' && e.start_date < today && fiscalYear(e.start_date) === fy);
+  const fyScheduled = events.filter(e => e.kind !== 'match' && fiscalYear(e.start_date) === fy).length;
   const fyAttendance = attendance.filter(a => a.status === 'attended' && fyPractices.some(e => e.id === a.event_id)).length;
   const lastFy = events.filter(e => e.kind !== 'match' && fiscalYear(e.start_date) === fy - 1);
   const lastFyAtt = attendance.filter(a => a.status === 'attended' && lastFy.some(e => e.id === a.event_id)).length;
@@ -92,7 +94,7 @@ export default function Dashboard() {
 
       {isStaff && <div className="stats">
         <div><Users size={18} /><strong>{active.length}</strong><span>active &amp; new shooters</span></div>
-        <div><CalendarDays size={18} /><strong>{fyPractices.length}</strong><span>FY{String(fy).slice(2)} events so far</span></div>
+        <div><CalendarDays size={18} /><strong>{fyPractices.length}<small> / {fyScheduled}</small></strong><span>FY{String(fy).slice(2)} events held / on the calendar</span></div>
         <div><ClipboardCheck size={18} /><strong>{fyPractices.length ? (fyAttendance / fyPractices.length).toFixed(1) : (lastFy.length ? (lastFyAtt / lastFy.length).toFixed(1) : '—')}</strong><span>avg shooters per {fyPractices.length ? 'event' : `event (FY${String(fy - 1).slice(2)})`}</span></div>
         <button className="statLink" onClick={() => go('scores')} aria-label="Open Match Scores"><Target size={18} /><strong>{scores.length}</strong><span>scores on record</span><ArrowRight size={15} className="statArrow" /></button>
       </div>}
@@ -107,7 +109,7 @@ export default function Dashboard() {
               <button key={e.id} className="listRow" onClick={() => go('event', e.id)}>
                 <div className="dateBlock"><b>{e.start_date.slice(8)}</b><span>{new Date(e.start_date + 'T12:00').toLocaleString('en-US', { month: 'short' }).toUpperCase()}</span></div>
                 <div className="grow"><strong>{e.title}</strong><small>{kindLabel[e.kind]}{e.location ? ` · ${e.location}` : ''}</small></div>
-                {isStaff ? <Tag>{planned} going</Tag> : mineA ? <Tag tone={mineA.status === 'planned' ? 'info' : 'neutral'}>{mineA.status === 'planned' ? 'You’re going' : mineA.status === 'absent' ? 'Not going' : mineA.status}</Tag> : <Tag>No RSVP</Tag>}
+                {isStaff ? <Tag>{planned} going</Tag> : mineA && mineA.status !== 'absent' ? <Tag tone={mineA.status === 'planned' ? 'info' : 'neutral'}>{mineA.status === 'planned' ? 'You’re going' : mineA.status}</Tag> : <Tag>No RSVP</Tag>}
               </button>
             );
           })}
@@ -123,7 +125,14 @@ export default function Dashboard() {
                 <Tag tone="warn">Review</Tag>
               </button>
             )}
-            {alerts.length === 0 && prepOpen.length === 0 && pendingSignups === 0 && <Empty title="All clear">No expiring quals or unfinished practice prep.</Empty>}
+            {scoresWaiting > 0 && (
+              <button className="listRow" onClick={() => go('scores', 'queue')}>
+                <Target size={16} />
+                <div className="grow"><strong>{scoresWaiting} score{scoresWaiting === 1 ? '' : 's'} waiting for approval</strong><small>Submitted by shooters · Match Scores → Score queue</small></div>
+                <Tag tone="warn">Review</Tag>
+              </button>
+            )}
+            {alerts.length === 0 && prepOpen.length === 0 && pendingSignups === 0 && scoresWaiting === 0 && <Empty title="All clear">No expiring quals or unfinished practice prep.</Empty>}
             {prepOpen.slice(0, 8).map(e => (
               <button key={e.id} className="listRow" onClick={() => go('event', e.id)}>
                 <ClipboardCheck size={16} />

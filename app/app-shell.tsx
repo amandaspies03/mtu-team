@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { BookOpen, CalendarDays, Crosshair, Gauge, KeyRound, LogOut, Package, ShieldCheck, Timer, Users, Target, UserRound, Eye, Menu, X, Bell, LifeBuoy } from 'lucide-react';
+import { BookOpen, CalendarDays, Crosshair, Gauge, KeyRound, LogOut, Package, ShieldCheck, Timer, Users, Target, UserRound, Eye, Menu, X, Bell, LifeBuoy, TrendingUp, Lock } from 'lucide-react';
 import { DEMO, getSupabase } from '../lib/supabase';
 import { clearSnapshot, isNetworkError, loadSnapshot, signOutHere } from '../lib/offline';
 import { OfflineBanner } from './views/offline-banner';
@@ -18,6 +18,7 @@ import ShooterProgression from './views/shooter-progression';
 import MatchDay from './views/matchday';
 import Admin from './views/admin';
 import AmmoReport from './views/ammo';
+import WeaponRoster from './views/weapons';
 import { IdleSignOut, UpdateBanner } from './views/session-guards';
 import Resources from './views/resources';
 import AuthScreen from './views/auth';
@@ -140,7 +141,8 @@ export default function AppShell() {
 }
 
 function Workspace() {
-  const { sb, me, isStaff, realStaff, previewShooter, setPreviewShooter, memberById, loading, error, reload, tourOpen, closeTour, can, duties } = useTeam();
+  const { sb, me, isStaff, realStaff, previewShooter, setPreviewShooter, memberById, loading, error, reload, tourOpen, closeTour, can, duties, submissions } = useTeam();
+  const scoreQueue = isStaff ? submissions.filter(s => s.status === 'pending').length : 0;
   const [route, setRoute] = useState<Route>(parseHash);
   const [pwOpen, setPwOpen] = useState(false);
   useEffect(() => {
@@ -158,13 +160,14 @@ function Workspace() {
     ...(isStaff
       ? [{ view: 'roster', label: 'Roster', icon: <Users size={18} />, match: ['member'] }]
       : [{ view: 'me', label: 'My profile', icon: <UserRound size={18} />, match: ['member'] }]),
-    { view: 'scores', label: 'Match Scores', icon: <Target size={18} /> },
-    { view: 'shooter-progression', label: 'Shooter Progression', icon: <Target size={18} /> , staff: true },
+    { view: 'scores', label: 'Match Scores', icon: <Target size={18} />, badge: scoreQueue },
+    { view: 'shooter-progression', label: 'Shooter Drills', icon: <TrendingUp size={18} /> },
     { view: 'matchday', label: 'Match day', icon: <Timer size={18} /> },
     { view: 'resources', label: 'Resources', icon: <BookOpen size={18} />, match: ['links'] },
     { view: 'whatsnew', label: 'What’s new', icon: <Bell size={18} />, badge: updates.unread.length },
     { view: 'support', label: 'Support', icon: <LifeBuoy size={18} /> },
     { view: 'ammo', label: 'Ammo', icon: <Package size={18} />, show: can('ammo') },
+    { view: 'weapons', label: 'Weapon roster', icon: <Lock size={18} />, show: can('vault') },
     { view: 'admin', label: 'Admin', icon: <ShieldCheck size={18} />, staff: true },
   ];
 
@@ -180,11 +183,12 @@ function Workspace() {
     case 'events': body = <Events />; break;
     case 'event': body = <EventView id={route.id!} />; break;
     case 'scores': body = <Scores />; break;
-    case 'shooter-progression': body = isStaff ? <ShooterProgression /> : <Dashboard />; break;
+    case 'shooter-progression': body = <ShooterProgression />; break;
     case 'matchday': body = <MatchDay />; break;
     case 'resources': case 'links': body = <Resources />; break;
     case 'admin': body = isStaff ? <Admin /> : <Dashboard />; break;
     case 'ammo': body = can('ammo') ? <AmmoReport /> : <Dashboard />; break;
+    case 'weapons': body = can('vault') ? <WeaponRoster /> : <Dashboard />; break;
     case 'support': body = <Support />; break;
     case 'whatsnew': body = <WhatsNew feed={updates} sb={sb} isStaff={isStaff} />; break;
     default: body = <Dashboard />;
@@ -225,6 +229,7 @@ function Workspace() {
       <main>
         <OfflineBanner />
         {DEMO && <div className="previewBar demoBar"><Eye size={16} /><span><b>View-only demo.</b> Everyone and everything here is made up. Look around freely — nothing you change will be saved.</span></div>}
+        {!DEMO && process.env.NEXT_PUBLIC_DEPLOY_ENV === 'preview' && <div className="testBanner"><b>Test version.</b> Changes here save to the real team data.</div>}
         {previewShooter && <div className="previewBar"><Eye size={16} /><span><b>Shooter view.</b> This is what a shooter sees. Anything you change still saves to your real account.</span><button onClick={() => setPreviewShooter(false)}>Back to staff view</button></div>}
         {error && <div className="alert">Couldn’t load team data: {error} <button onClick={reload}>Retry</button></div>}
         {loading ? <div className="loadingScreen">Loading team data…</div> : body}

@@ -28,8 +28,8 @@ export type Member = {
   cell_phone: string | null;
   mil_email: string | null;
   personal_email: string | null;
-  pistol_no: number | null;
-  rifle_no: number | null;
+  /** Team weapon number: the same number for the shooter's pistol and rifle. */
+  weapon_no: number | null;
   notes: string | null;
   gov20_pistol: boolean;
   gov20_rifle: boolean;
@@ -67,6 +67,8 @@ export type TeamEvent = {
   start_date: string;
   end_date: string | null;
   location: string | null;
+  /** Instructor focus for the practice. Everyone can read it; only staff can edit it. */
+  what_to_expect: string | null;
   notes: string | null;
   aar: string | null;
   ammo_556: number | null;
@@ -81,6 +83,12 @@ export type TeamEvent = {
   groupme_posted_at: string | null;
   prep_vehicle_requested: boolean;
   prep_vehicle_confirmed: boolean;
+  /** Who's opening the vault (member ids). Set by full staff. */
+  vault_ids: string[];
+  /** Rifle numbers drawn for this practice, and which of those came back. All 24 pistols always go. */
+  rifles_out: number[];
+  rifles_in: number[];
+  pistols_in: number[];
   /** Only filled for ammo managers (shooter accounts can't count other people's attendance). */
   attended_count?: number | null;
 };
@@ -146,8 +154,8 @@ export const RANK_GROUPS: { label: string; ranks: string[] }[] = [
   { label: 'Other', ranks: ['Civilian'] },
 ];
 
-/** Team weapon inventory: numbers 1–N for each type. */
-export const WEAPON_COUNT = { pistol: 24, rifle: 24 } as const;
+/** Team weapon numbers 1–N. A shooter's number covers both their pistol and rifle; several shooters can share one. */
+export const WEAPON_COUNT = 24;
 
 export type StaffEmail = { email: string; added_by: string | null; created_at: string };
 export type Invite = {
@@ -156,7 +164,30 @@ export type Invite = {
   multi_use?: boolean; use_count?: number;
 };
 
+/** An ammo type assigned to the team, identified by its DODIC. */
+export type AmmoType = { id: string; nomenclature: string; dodic: string; caliber: string; sort: number; active: boolean };
+/** Forecasted rounds of one ammo type for one fiscal year (FY27 = 1 Oct 2026 – 30 Sep 2027). */
+export type AmmoForecast = { fiscal_year: number; ammo_type_id: string; rounds: number };
+/** Rounds of one ammo type requested and drawn for an event. Everything drawn is shot. */
+export type EventAmmo = { id: string; event_id: string; ammo_type_id: string; requested: number | null; drawn: number | null };
+
 /** Limited staff roles. Full staff can do all of these. */
-export type Duty = 'vehicle' | 'ammo';
-export const DUTY_LABEL: Record<Duty, string> = { vehicle: 'Vehicle manager', ammo: 'Ammo manager' };
+export type Duty = 'vehicle' | 'ammo' | 'vault';
+export const DUTIES: Duty[] = ['vehicle', 'ammo', 'vault'];
+export const DUTY_LABEL: Record<Duty, string> = { vehicle: 'Vehicle manager', ammo: 'Ammo manager', vault: 'Vault access' };
 export type StaffDuty = { email: string; duty: Duty; added_by: string | null; created_at: string };
+
+/** Shooter Progression drill scores. `data` holds the drill's own scorecard (see app/views/*-drill.tsx). */
+export type DrillId = 'man-card' | 'bill-drill' | 'one-reload-one' | 'dot-torture';
+export type DrillSession = { id: string; member_id: string; drill: DrillId; shot_on: string; data: Record<string, unknown>; created_by?: string | null; updated_at?: string };
+
+/** A score a shooter sent from the Match day scorecard. Doesn't count until staff approve it (then it's copied into scores). */
+export type ScoreSubmission = {
+  id: string; member_id: string; course_code: string; shot_on: string; session_label: string | null;
+  total: number; x_count: number | null; breakdown: { label: string; pts: number; max: number }[] | null; notes: string | null;
+  submitted_by: string | null; submitted_at: string; status: 'pending' | 'approved' | 'rejected';
+  reviewed_by: string | null; reviewed_at: string | null; review_note: string | null; score_id: string | null;
+};
+
+/** A weapon sent off to be fixed. The number can still be assigned; a rifle that's down can't be drawn. */
+export type WeaponDown = { weapon_type: 'rifle' | 'pistol'; weapon_no: number; note: string | null; marked_at: string };

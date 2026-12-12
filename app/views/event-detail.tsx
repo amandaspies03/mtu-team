@@ -11,11 +11,15 @@ import { EventForm } from './events';
 import { EmailComposer } from './email';
 import { downloadIcs } from '../../lib/ics';
 import { Empty, Modal, Rsvp, Tag } from './ui';
+import { EventPocs } from './event-pocs';
+import { WeaponsPanel } from './event-weapons';
+import { AmmoLines, drawnByCaliber } from './event-ammo';
 
 const STATUSES: AttendanceStatus[] = ['planned', 'attended', 'absent', 'excused'];
+const goingRank = (s: AttendanceStatus) => (s === 'planned' || s === 'attended' ? 0 : s === 'excused' ? 1 : 2);
 
 export default function EventView({ id }: { id: string }) {
-  const { sb, me, isStaff, events, attendance, memberById, members, teams, teamMembers, reload, can, saveOrQueue } = useTeam();
+  const { sb, me, isStaff, events, attendance, memberById, members, teams, teamMembers, reload, can, saveOrQueue, eventAmmo, ammoTypes } = useTeam();
   const e = events.find(x => x.id === id);
   const [editing, setEditing] = useState(false), [adding, setAdding] = useState(false), [deleting, setDeleting] = useState(false), [emailing, setEmailing] = useState(false);
   const [aar, setAar] = useState<string | null>(null);
@@ -26,22 +30,15 @@ export default function EventView({ id }: { id: string }) {
   const past = (e.end_date ?? e.start_date) < todayISO();
   const rows = attendance.filter(a => a.event_id === e.id)
     .map(a => ({ a, m: memberById(a.member_id) }))
-    .sort((x, y) => STATUSES.indexOf(x.a.status) - STATUSES.indexOf(y.a.status) || fullName(x.m).localeCompare(fullName(y.m)));
+    // Practices: everyone going, in weapon # order (no number last), then absent / excused.
+    .sort((x, y) => e.kind === 'practice'
+      ? goingRank(x.a.status) - goingRank(y.a.status) || (x.m?.weapon_no ?? 99) - (y.m?.weapon_no ?? 99) || fullName(x.m).localeCompare(fullName(y.m))
+      : STATUSES.indexOf(x.a.status) - STATUSES.indexOf(y.a.status) || fullName(x.m).localeCompare(fullName(y.m)));
   const going = rows.filter(r => r.a.status === 'planned' || r.a.status === 'attended');
   const evTeams = teams.filter(t => t.event_id === e.id);
   const isPractice = e.kind === 'practice';
+  const drawn = drawnByCaliber(eventAmmo.filter(a => a.event_id === e.id), ammoTypes);
 
-  function AmmoStat({ label, field }: { label: string; field: 'ammo_556' | 'ammo_9mm' }) {
-    const value = e![field];
-    if (!isStaff) return <div><strong>{value ?? '—'}</strong><span>rds {label} issued</span></div>;
-    return (
-      <div className="ammoStat">
-        <input className="numIn ammoIn" type="number" min={0} inputMode="numeric" aria-label={`Rounds of ${label} issued`} defaultValue={value ?? ''} key={`${field}-${value}`}
-          onBlur={x => { const v = x.target.value === '' ? null : Math.max(0, Math.round(+x.target.value)); if (v !== value) saveEvent({ [field]: v }); }} />
-        <span>rds {label} issued</span>
-      </div>
-    );
-  }
   async function saveEvent(change: Record<string, number | boolean | string | null>) {
     setErr('');
     try {
@@ -90,7 +87,7 @@ export default function EventView({ id }: { id: string }) {
 
   if (!isStaff) {
     const mine = rows.find(r => r.a.member_id === me.member_id);
-    const myRifle = memberById(me.member_id)?.rifle_no;
+    const myWeapon = memberById(me.member_id)?.weapon_no;
     return (
       <div className="eventPage">
         <button className="back" onClick={() => history.length > 1 ? history.back() : go('events')}><ArrowLeft size={14} /> Back</button>
@@ -105,14 +102,17 @@ export default function EventView({ id }: { id: string }) {
           </div>
         </div>
         {!past && me.member_id && <div className="rsvpCard"><div><b>Are you going?</b><span>{kindLabel[e.kind]} · {eventRange(e)}</span></div><Rsvp event={e} /></div>}
+        <WhatToExpect event={e} />
         {(can('vehicle') || can('ammo')) && <DutyPanel event={e} />}
+        {e.kind === 'practice' && can('vault') && <WeaponsPanel event={e} />}
         <section className="panel">
           <div className="sectionTitle"><h2>Your details</h2></div>
           <dl className="facts">
-            <dt>Your status</dt><dd>{mine ? (mine.a.status === 'planned' ? 'Going' : mine.a.status === 'absent' ? 'Not going' : mine.a.status === 'attended' ? 'Attended' : 'Excused') : past ? 'Not on the roster' : 'No RSVP yet'}</dd>
-            {myRifle != null && <><dt>Your rifle</dt><dd>Rifle #{myRifle}</dd></>}
+            <dt>Your status</dt><dd>{mine && mine.a.status !== 'absent' ? (mine.a.status === 'planned' ? 'Going' : mine.a.status === 'attended' ? 'Attended' : 'Excused') : past ? 'Not on the roster' : 'No RSVP yet'}</dd>
+            {myWeapon != null && <><dt>Your weapon #</dt><dd>#{myWeapon}</dd></>}
           </dl>
         </section>
+        {!past && <EventPocs eventId={e.id} driverSet={!!e.van_driver_id} vaultKey={(e.vault_ids ?? []).join()} />}
       </div>
     );
   }
@@ -143,9 +143,10 @@ export default function EventView({ id }: { id: string }) {
       <div className="stats">
         <div><strong>{going.length}</strong><span>{past ? 'on roster' : 'going'}</span></div>
         {isPractice && isStaff && <div><strong>{prepDone(e)}/{PREP_ITEMS.length}</strong><span>prep done</span></div>}
-        {AmmoStat({ label: "5.56", field: "ammo_556" })}
-        {AmmoStat({ label: "9mm", field: "ammo_9mm" })}
+        {['5.56', '9mm'].map(c => <div key={c}><strong>{drawn.get(c)?.toLocaleString() ?? '—'}</strong><span>rds {c} drawn</span></div>)}
       </div>
+
+      <WhatToExpect event={e} />
 
       {isPractice && isStaff && (
         <section className="panel prep">
@@ -161,12 +162,8 @@ export default function EventView({ id }: { id: string }) {
                     : { [i.key]: x.target.checked })} /> {i.label}</label>
                   {i.key === 'prep_ammo_draw' && (
                     <div className="drawFields">
-                      <label>Requested<input type="date" defaultValue={e.ammo_draw_requested_on ?? ''} key={`d-${e.ammo_draw_requested_on}`}
+                      <label>Date requested<input type="date" defaultValue={e.ammo_draw_requested_on ?? ''} key={`d-${e.ammo_draw_requested_on}`}
                         onBlur={x => { const v = x.target.value || null; if (v !== e.ammo_draw_requested_on) saveEvent(v ? { ammo_draw_requested_on: v, prep_ammo_draw: true } : { ammo_draw_requested_on: null }); }} /></label>
-                      {(['ammo_draw_556', 'ammo_draw_9mm'] as const).map(f => (
-                        <label key={f}>{f === 'ammo_draw_556' ? '5.56 rds' : '9mm rds'}<input className="numIn" type="number" min={0} inputMode="numeric" defaultValue={e[f] ?? ''} key={`${f}-${e[f]}`}
-                          onBlur={x => { const v = x.target.value === '' ? null : Math.max(0, Math.round(+x.target.value)); if (v !== e[f]) saveEvent({ [f]: v }); }} /></label>
-                      ))}
                     </div>
                   )}
                   {i.key === 'prep_van_driver' && (
@@ -183,18 +180,25 @@ export default function EventView({ id }: { id: string }) {
         </section>
       )}
 
+      <section className="panel">
+        <div className="sectionTitle"><h2>Ammo</h2></div>
+        <AmmoLines event={e} />
+      </section>
+
+      {isPractice && <WeaponsPanel event={e} />}
+
       {e.notes && <section className="panel"><div className="sectionTitle"><h2>Plan</h2></div><p className="pre">{e.notes}</p></section>}
 
       <section className="panel">
-        <div className="sectionTitle"><h2>Roster</h2>{isStaff && <button className="noPrint" onClick={() => setAdding(true)}><UserPlus size={15} /> Add shooters</button>}</div>
+        <div className="sectionTitle"><h2>Roster</h2><div className="row">{isStaff && <button className="noPrint" onClick={() => setAdding(true)}><UserPlus size={15} /> Add shooters</button>}</div></div>
         {rows.length === 0 ? <Empty title="No one on the roster yet">{isStaff ? 'Add shooters, or have them RSVP from their dashboard.' : 'Be the first to RSVP.'}</Empty> : (
           <div className="tableWrap"><table className="attTable">
-            <thead><tr><th>Shooter</th><th>Status</th>{isPractice && <th>Rifle #</th>}<th>Transport / duty</th><th>Note</th>{isStaff && <th className="noPrint" />}</tr></thead>
+            <thead><tr><th>Shooter</th><th>Status</th>{isPractice && <th>Weapon #</th>}<th>Transport / duty</th><th>Note</th>{isStaff && <th className="noPrint" />}</tr></thead>
             <tbody>{rows.map(({ a, m }) => isStaff ? (
               <tr key={a.id}>
                 <td><a href={`#member/${a.member_id}`}>{fullName(m)}</a>{m?.unit && <small className="sub">{m.unit}</small>}</td>
                 <td><select value={a.status} onChange={x => patch(a, { status: x.target.value as AttendanceStatus })}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select></td>
-                {isPractice && <td>{m ? <WeaponSelect member={m} kind="rifle" /> : '—'}</td>}
+                {isPractice && <td>{m ? <WeaponSelect member={m} /> : '—'}</td>}
                 <td><input defaultValue={a.transport ?? ''} placeholder="Van, POV, ammo truck…" onBlur={x => x.target.value !== (a.transport ?? '') && patch(a, { transport: x.target.value || null })} /></td>
                 <td><input defaultValue={a.note ?? ''} onBlur={x => x.target.value !== (a.note ?? '') && patch(a, { note: x.target.value || null })} /></td>
                 <td className="noPrint"><button className="iconBtn" aria-label={`Remove ${fullName(m)}`} onClick={() => remove(a)}><X size={15} /></button></td>
@@ -202,7 +206,7 @@ export default function EventView({ id }: { id: string }) {
             ) : (
               <tr key={a.id}>
                 <td>{fullName(m)}</td><td><Tag tone={a.status === 'attended' ? 'good' : a.status === 'planned' ? 'info' : 'neutral'}>{a.status}</Tag></td>
-                {isPractice && <td>{m?.rifle_no ?? <span className="muted">Unassigned</span>}</td>}<td>{a.transport}</td><td>{a.note}</td>
+                {isPractice && <td>{m?.weapon_no ?? <span className="muted">Unassigned</span>}</td>}<td>{a.transport}</td><td>{a.note}</td>
               </tr>
             ))}</tbody>
           </table></div>
@@ -232,6 +236,32 @@ export default function EventView({ id }: { id: string }) {
         </Modal>
       )}
     </div>
+  );
+}
+
+/** Instructor notes on what the practice will focus on. Everyone sees it; only staff (admins) can edit. */
+function WhatToExpect({ event: e }: { event: TeamEvent }) {
+  const { sb, isStaff, reload } = useTeam();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false), [err, setErr] = useState('');
+  if (!isStaff && !e.what_to_expect) return null;
+  async function save() {
+    setSaving(true); setErr('');
+    const { error } = await sb.from('events').update({ what_to_expect: draft?.trim() || null }).eq('id', e.id);
+    setSaving(false);
+    if (error) setErr(error.message); else { setDraft(null); await reload(); }
+  }
+  return (
+    <section className="panel">
+      <div className="sectionTitle"><h2>What to expect</h2>{isStaff && draft === null && <button className="noPrint" onClick={() => setDraft(e.what_to_expect ?? '')}>{e.what_to_expect ? 'Edit' : 'Add'}</button>}</div>
+      {err && <p className="alert">{err}</p>}
+      {draft !== null ? (
+        <div className="form">
+          <textarea rows={5} value={draft} onChange={x => setDraft(x.target.value)} placeholder="What this practice will focus on — drills, positions, anything shooters should prepare for…" />
+          <div className="formActions"><button className="secondary" onClick={() => { setDraft(null); setErr(''); }}>Cancel</button><button className="primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</button></div>
+        </div>
+      ) : e.what_to_expect ? <p className="pre">{e.what_to_expect}</p> : <p className="formNote">Nothing added yet. Shooters won’t see this box until you add something.</p>}
+    </section>
   );
 }
 
@@ -332,7 +362,7 @@ function MatchTeams({ eventId }: { eventId: string }) {
 
 /** Vehicle / ammo managers (not full staff): just the fields their role covers. The database refuses anything else. */
 function DutyPanel({ event: e }: { event: TeamEvent }) {
-  const { can, reload, saveOrQueue } = useTeam();
+  const { can, reload, saveOrQueue, members, attendance, memberById } = useTeam();
   const [err, setErr] = useState(''), [saving, setSaving] = useState(false);
   const isPractice = e.kind === 'practice';
   const vehicle = can('vehicle') && isPractice, ammo = can('ammo');
@@ -345,19 +375,13 @@ function DutyPanel({ event: e }: { event: TeamEvent }) {
     } catch (x) { setErr((x as { message?: string }).message ?? 'Couldn’t save.'); }
     setSaving(false);
   }
-  const num = (v: string) => (v === '' ? null : Math.max(0, Math.round(+v)));
   return (
     <section className="panel dutyPanel">
       <div className="sectionTitle"><h2>Your checklist</h2><span className="formNote">{[vehicle && 'Vehicle', ammo && 'Ammo'].filter(Boolean).join(' · ')}{saving ? ' · Saving…' : ''}</span></div>
       {ammo && (
         <div className="dutyAmmo">
-          <h3>Rounds issued</h3>
-          <div className="drawFields">
-            {(['ammo_556', 'ammo_9mm'] as const).map(f => (
-              <label key={f}>{f === 'ammo_556' ? '5.56 rds' : '9mm rds'}<input className="numIn" type="number" min={0} inputMode="numeric" defaultValue={e[f] ?? ''} key={`${f}-${e[f]}`}
-                onBlur={x => { const v = num(x.target.value); if (v !== e[f]) void save({ [f]: v }); }} /></label>
-            ))}
-          </div>
+          <h3>Ammo</h3>
+          <AmmoLines event={e} />
         </div>
       )}
       {isPractice && (
@@ -366,12 +390,8 @@ function DutyPanel({ event: e }: { event: TeamEvent }) {
             <div className={`prepItem ${e.prep_ammo_draw ? 'done' : ''}`}>
               <label className="check"><input type="checkbox" checked={!!e.prep_ammo_draw} onChange={x => void save({ prep_ammo_draw: x.target.checked })} /> Ammo draw requested</label>
               <div className="drawFields">
-                <label>Requested<input type="date" defaultValue={e.ammo_draw_requested_on ?? ''} key={`d-${e.ammo_draw_requested_on}`}
+                <label>Date requested<input type="date" defaultValue={e.ammo_draw_requested_on ?? ''} key={`d-${e.ammo_draw_requested_on}`}
                   onBlur={x => { const v = x.target.value || null; if (v !== e.ammo_draw_requested_on) void save(v ? { ammo_draw_requested_on: v, prep_ammo_draw: true } : { ammo_draw_requested_on: null }); }} /></label>
-                {(['ammo_draw_556', 'ammo_draw_9mm'] as const).map(f => (
-                  <label key={f}>{f === 'ammo_draw_556' ? '5.56 rds' : '9mm rds'}<input className="numIn" type="number" min={0} inputMode="numeric" defaultValue={e[f] ?? ''} key={`${f}-${e[f]}`}
-                    onBlur={x => { const v = num(x.target.value); if (v !== e[f]) void save({ [f]: v }); }} /></label>
-                ))}
               </div>
             </div>
           )}
@@ -383,6 +403,23 @@ function DutyPanel({ event: e }: { event: TeamEvent }) {
                 : { [k]: x.target.checked })} /> {k === 'prep_vehicle_requested' ? 'Vehicle requested' : 'Vehicle confirmed'}</label>
             </div>
           ))}
+          {vehicle && (() => {
+            // Shooters who said they're going come first, then everyone else on the roster.
+            const goingIds = attendance.filter(x => x.event_id === e.id && (x.status === 'planned' || x.status === 'attended')).map(x => x.member_id);
+            const goingM = goingIds.map(id => memberById(id)).filter((m): m is NonNullable<typeof m> => !!m);
+            const rest = members.filter(m => m.team_status !== 'Inactive' && !goingIds.includes(m.id));
+            const done = !!e.prep_van_driver || !!e.van_driver_id;
+            return (
+              <div className={`prepItem ${done ? 'done' : ''}`}>
+                <label className="check"><input type="checkbox" checked={done} onChange={x => void save(x.target.checked ? { prep_van_driver: true } : { prep_van_driver: false, van_driver_id: null })} /> Van driver identified</label>
+                <select aria-label="Van driver" value={e.van_driver_id ?? ''} onChange={x => void save({ van_driver_id: x.target.value || null, prep_van_driver: !!x.target.value || !!e.prep_van_driver })}>
+                  <option value="">Who’s driving?</option>
+                  {goingM.length > 0 && <optgroup label="Going">{goingM.map(m => <option key={m.id} value={m.id}>{fullName(m)}</option>)}</optgroup>}
+                  <optgroup label={goingM.length ? 'Everyone else' : 'Roster'}>{rest.map(m => <option key={m.id} value={m.id}>{fullName(m)}</option>)}</optgroup>
+                </select>
+              </div>
+            );
+          })()}
         </div>
       )}
       {err && <p className="alert" role="alert">{err}</p>}

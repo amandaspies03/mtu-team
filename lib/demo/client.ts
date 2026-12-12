@@ -68,15 +68,25 @@ class Query implements PromiseLike<unknown> {
   }
 }
 
-const STAFF_FIELDS = ['id', 'notes', 'aar', 'ammo_556', 'ammo_9mm', 'prep_ammo_draw', 'prep_placard', 'prep_van_driver', 'van_driver_id', 'ammo_draw_requested_on', 'ammo_draw_556', 'ammo_draw_9mm', 'groupme_posted_at', 'prep_vehicle_requested', 'prep_vehicle_confirmed'];
+const STAFF_FIELDS = ['id', 'notes', 'aar', 'ammo_556', 'ammo_9mm', 'prep_ammo_draw', 'prep_placard', 'prep_van_driver', 'van_driver_id', 'ammo_draw_requested_on', 'ammo_draw_556', 'ammo_draw_9mm', 'groupme_posted_at', 'prep_vehicle_requested', 'prep_vehicle_confirmed', 'vault_ids', 'rifles_out', 'rifles_in', 'pistols_in'];
 
-function rpc(name: string): PromiseLike<unknown> {
+function rpc(name: string, args: Record<string, unknown> = {}): PromiseLike<unknown> {
   const d = db();
   const answer = (() => {
     switch (name) {
       case 'event_staff_details': return ok(d.events.map(e => Object.fromEntries(STAFF_FIELDS.map(k => [k, e[k] ?? null]))));
       case 'event_duty_details': return ok([]);
       case 'my_duties': return ok([]);
+      case 'event_pocs': {
+        const e = d.events.find(x => x.id === args.p_event);
+        const byId = (id: unknown) => d.members.find(m => m.id === id);
+        const pocs = [
+          ...(e?.van_driver_id ? [['Van driver', byId(e.van_driver_id)]] : []),
+          ...((e?.vault_ids as string[] | undefined) ?? []).map(id => ['Vault access', byId(id)]),
+        ].filter((p): p is [string, Row] => !!p[1]).map(([role, m]) => ({ role, rank: m.rank, first_name: m.first_name, last_name: m.last_name, cell_phone: m.cell_phone }));
+        return ok(pocs);
+      }
+      case 'weapon_roster': return ok(d.members.map(m => ({ id: m.id, rank: m.rank, first_name: m.first_name, last_name: m.last_name, team_status: m.team_status, weapon_no: m.weapon_no ?? null })));
       case 'team_names': return ok(d.members.map(m => ({ id: m.id, rank: m.rank, first_name: m.first_name, last_name: m.last_name, team_status: m.team_status })));
       case 'list_backups': return ok([0, 1, 2].map(i => ({ id: 30 - i, taken_at: new Date(Date.now() - i * 86_400_000).toISOString(), kind: i === 1 ? 'manual' : 'nightly', members: d.members.length, scores: d.scores.length, events: d.events.length })));
       case 'get_backup': return ok({ note: 'Demo backup — made-up data only.', members: d.members, events: d.events, scores: d.scores });

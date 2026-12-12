@@ -62,7 +62,8 @@ export function Sparkline({ values, max }: { values: number[]; max?: number | nu
   );
 }
 
-/** Lets a shooter say they're coming or not. Staff manage attendance on the event page. */
+/** Lets a shooter say they're coming. That's all a shooter can set (the rsvp() database function refuses
+ *  anything else); staff change attendance on the event page. */
 export function Rsvp({ event }: { event: TeamEvent }) {
   const { me, attendance, reload, saveOrQueue } = useTeam();
   const [busy, setBusy] = useState(false);
@@ -71,12 +72,12 @@ export function Rsvp({ event }: { event: TeamEvent }) {
   if (!me.member_id) return <span className="formNote">Ask staff to link your account to the roster to RSVP.</span>;
   const mine = attendance.find(a => a.event_id === event.id && a.member_id === me.member_id);
   const locked = mine && (mine.status === 'attended' || mine.status === 'excused');
-  async function set(status: 'planned' | 'absent') {
+  async function set(status: 'planned') {
     setBusy(true); setErr(''); setQueued(false);
     const previous = mine?.status ?? null;
     try {
       // Sends now (and alerts the NCOIC/staff GroupMe), or waits on this phone until there's signal.
-      const r = await saveOrQueue({ kind: 'rsvp', label: `RSVP: ${status === 'planned' ? 'going' : 'can’t make it'} · ${event.title}`, eventId: event.id, status, previous, memberId: me.member_id! });
+      const r = await saveOrQueue({ kind: 'rsvp', label: `RSVP: going · ${event.title}`, eventId: event.id, status, previous, memberId: me.member_id! });
       if (r === 'sent') await reload(); else setQueued(true);
     } catch (e) { setErr((e as { message?: string }).message ?? 'Couldn’t save your RSVP.'); }
     setBusy(false);
@@ -84,10 +85,24 @@ export function Rsvp({ event }: { event: TeamEvent }) {
   if (locked) return <Tag tone="good">{mine!.status === 'attended' ? 'Attended' : 'Excused'}</Tag>;
   return (
     <div className="rsvp">
-      <button className={mine?.status === 'planned' ? 'chip on' : 'chip'} disabled={busy} onClick={() => set('planned')}>I’m going</button>
-      <button className={mine?.status === 'absent' ? 'chip on bad' : 'chip'} disabled={busy} onClick={() => set('absent')}>Can’t make it</button>
+      {mine?.status === 'planned'
+        ? <span className="chip on" aria-label="You’re going">✓ Going</span>
+        : <button className="chip" disabled={busy} onClick={() => set('planned')}>I’m going</button>}
       {err && <span className="formNote error">{err}</span>}
       {queued && <span className="formNote queuedNote">Saved on this phone. Sends when you have signal.</span>}
     </div>
+  );
+}
+
+/** A button that asks "Sure?" on the first tap and acts on the second, so it works where browser pop-ups are blocked. */
+export function ConfirmButton({ onConfirm, children, confirmText = 'Tap again to confirm', className = 'secondary', disabled, label }: {
+  onConfirm: () => void; children: React.ReactNode; confirmText?: string; className?: string; disabled?: boolean; label?: string;
+}) {
+  const [armed, setArmed] = useState(false);
+  return (
+    <button className={`${className}${armed ? ' armed' : ''}`} disabled={disabled} aria-label={label}
+      onClick={() => { if (armed) { setArmed(false); onConfirm(); } else { setArmed(true); setTimeout(() => setArmed(false), 4000); } }}>
+      {armed ? confirmText : children}
+    </button>
   );
 }

@@ -3,9 +3,11 @@
 // Entries are kept in this browser (per match) so a page reload on the range doesn't lose them.
 import { useEffect, useState } from 'react';
 import { Delete, RotateCcw } from 'lucide-react';
+import { SubmitScore } from './score-queue';
 
 type Grid = number[][]; // [row][target]
-type RingCard = { kind: 'ring'; blocks: Grid[]; penalties: number };
+/** single: all four stages fired on one target with no pasting (practice, when EIC targets are short). All 40 hits go in blocks[0], column T1. */
+type RingCard = { kind: 'ring'; blocks: Grid[]; penalties: number; single?: boolean };
 type ShotCard = { kind: 'shots'; shots: (string | null)[] };
 type Card = RingCard | ShotCard;
 
@@ -35,6 +37,13 @@ type Result = { total: number; x: number; parts: { label: string; pts: number; m
 
 function scorePI2210(c: RingCard): Result {
   const warnings: string[] = [];
+  if (c.single) {
+    const g = c.blocks[0];
+    const hits = sum(g.map(r => r[0]));
+    if (hits > 40) warnings.push(`${hits} hits recorded on the target — the match is 40 shots. Recount the target.`);
+    const pts = sum(g.map((r, i) => r[0] * PI2210_ROWS[i].pts));
+    return { total: Math.max(0, pts - c.penalties * 5), x: g[0][0], parts: [{ label: 'All stages', pts, max: 200 }], perTarget: [], warnings, entered: hits, expected: 40, max: 200 };
+  }
   const parts = c.blocks.map((g, b) => {
     TARGETS.forEach(t => { const h = sum(g.map(r => r[t])); if (h > 5) warnings.push(`Stages ${b ? '3 & 4' : '1 & 2'}, target ${t + 1}: ${h} hits recorded — only 5 count per target. Check with the block officer.`); });
     return { label: b ? 'Stages 3 & 4' : 'Stages 1 & 2', pts: sum(g.map((r, i) => sum(r) * PI2210_ROWS[i].pts)), max: 100 };
@@ -86,7 +95,8 @@ function load(code: string): Card | null {
   if (!fresh) return null;
   try {
     const saved = JSON.parse(localStorage.getItem(storeKey(code)) ?? 'null') as Card | null;
-    if (saved && saved.kind === fresh.kind && JSON.stringify(Object.keys(saved)) === JSON.stringify(Object.keys(fresh))) {
+    const keys = (o: object) => JSON.stringify(Object.keys(o).filter(k => k !== 'single'));
+    if (saved && saved.kind === fresh.kind && keys(saved) === keys(fresh)) {
       if (saved.kind === 'ring' && fresh.kind === 'ring' && saved.blocks.length === fresh.blocks.length && saved.blocks.every((g, i) => g.length === fresh.blocks[i].length)) return saved;
       if (saved.kind === 'shots' && saved.shots.length === 50) return saved;
     }
@@ -104,19 +114,35 @@ export function Scorecard({ code, title }: { code: string; title: string }) {
   const res = score(code, card);
   const totalText = `${res.total}${code === 'PI2210' || code === 'RIFLE EIC' ? `-${res.x}X` : ''}`;
 
-  function clear() {
-    if (!window.confirm('Clear this scorecard?')) return;
-    setCard(blank(code)); setCursor(0);
+  function clear(ask = true) {
+    if (ask && !window.confirm('Clear this scorecard?')) return;
+    const fresh = blank(code);
+    // Keep the single-target setting: it's about the range, not this card.
+    setCard(fresh && fresh.kind === 'ring' && card?.kind === 'ring' && card.single ? { ...fresh, single: true } : fresh); setCursor(0);
+  }
+  /** Switching to one target adds every hit from both relays and all four targets into one; switching back leaves them in Stages 1 & 2, T1. */
+  function setSingle(on: boolean) {
+    if (!card || card.kind !== 'ring') return;
+    const blocks = on ? [card.blocks[0].map((r, i) => [sum(r) + sum(card.blocks[1][i]), 0, 0, 0]), card.blocks[1].map(() => [0, 0, 0, 0])] : card.blocks;
+    setCard({ ...card, single: on, blocks });
   }
 
   return (
     <section className="panel scorecardPanel" aria-label={`${title} scorecard`}>
       <div className="scHead">
         <div><h2>Scorecard</h2><small>{title} · fill it in like the paper card</small></div>
-        <button className="secondary" onClick={clear}><RotateCcw size={14} /> Clear card</button>
+        <button className="secondary" onClick={() => clear()}><RotateCcw size={14} /> Clear card</button>
       </div>
 
-      {card.kind === 'ring' && code === 'PI2210' && card.blocks.map((g, b) => (
+      {card.kind === 'ring' && code === 'PI2210' && (
+        <label className="check singleToggle"><input type="checkbox" checked={!!card.single} onChange={e => setSingle(e.target.checked)} />
+          <span><b>Single target</b><small>All four stages on one target, no pasting. Enter all 40 hits at the end.</small></span></label>
+      )}
+      {card.kind === 'ring' && code === 'PI2210' && card.single && (
+        <RingTable title="All stages" note="One target · 40 shots" rows={PI2210_ROWS} grid={card.blocks[0]} sub={res.parts[0]} targets={[0]} cellMax={40}
+          onChange={ng => setCard({ ...card, blocks: [ng, card.blocks[1]] })} />
+      )}
+      {card.kind === 'ring' && code === 'PI2210' && !card.single && card.blocks.map((g, b) => (
         <RingTable key={b} title={b ? 'Stages 3 & 4' : 'Stages 1 & 2'} note="Max 5 hits per target" rows={PI2210_ROWS} grid={g} sub={res.parts[b]}
           onChange={ng => setCard({ ...card, blocks: card.blocks.map((x, i) => (i === b ? ng : x)) })} />
       ))}
@@ -172,13 +198,15 @@ export function Scorecard({ code, title }: { code: string; title: string }) {
         <div className="scGrand"><span>Total</span><b>{totalText}<small>/{res.max}</small></b></div>
       </div>
       <p className="scNote">{res.entered} of {res.expected} shots entered.{res.entered > res.expected ? ' That’s more than the match fires — double-check the card.' : ''} The paper card signed by the scorer and shooter is still the official score.</p>
+      <SubmitScore code={code} title={title} total={res.total} x={code === 'PI2210' || code === 'RIFLE EIC' ? res.x : null} parts={res.parts}
+        entered={res.entered} expected={res.expected} onClear={() => clear(false)} />
     </section>
   );
 }
 
-function RingTable({ title, note, rows, grid, sub, targetPts, factorNote, onChange }: {
+function RingTable({ title, note, rows, grid, sub, targetPts, factorNote, onChange, targets = TARGETS, cellMax = 9 }: {
   title: string; note: string; rows: { label: string; pts: number }[]; grid: Grid; sub: { pts: number; max: number };
-  targetPts?: number[]; factorNote?: (i: number) => string | undefined; onChange: (g: Grid) => void;
+  targetPts?: number[]; factorNote?: (i: number) => string | undefined; onChange: (g: Grid) => void; targets?: number[]; cellMax?: number;
 }) {
   const set = (r: number, t: number, v: number) => onChange(grid.map((row, ri) => (ri === r ? row.map((c, ti) => (ti === t ? v : c)) : row)));
   return (
@@ -186,14 +214,14 @@ function RingTable({ title, note, rows, grid, sub, targetPts, factorNote, onChan
       <div className="ringHead"><h3>{title}</h3><small>{note}</small></div>
       <div className="tableWrap">
         <table>
-          <thead><tr><th>Ring</th>{TARGETS.map(t => <th key={t}>T{t + 1}</th>)}<th>Hits</th><th>×</th><th>Pts</th></tr></thead>
+          <thead><tr><th>Ring</th>{targets.map(t => <th key={t}>{targets.length === 1 ? 'Target' : `T${t + 1}`}</th>)}<th>Hits</th><th>×</th><th>Pts</th></tr></thead>
           <tbody>
             {rows.map((row, ri) => {
               const hits = sum(grid[ri]);
               return (
                 <tr key={row.label}>
                   <th scope="row">{row.label}</th>
-                  {TARGETS.map(t => <td key={t}><Stepper value={grid[ri][t]} max={9} label={`${title}, ${row.label} ring, target ${t + 1}`} onChange={v => set(ri, t, v)} compact /></td>)}
+                  {targets.map(t => <td key={t}><Stepper value={grid[ri][t]} max={cellMax} label={`${title}, ${row.label} ring, target ${t + 1}`} onChange={v => set(ri, t, v)} compact /></td>)}
                   <td className="num">{hits}</td>
                   <td className="num muted">{factorNote?.(ri) ?? row.pts}</td>
                   <td className="num">{factorNote ? '' : hits * row.pts}</td>
@@ -203,7 +231,7 @@ function RingTable({ title, note, rows, grid, sub, targetPts, factorNote, onChan
           </tbody>
           <tfoot>
             {targetPts && <tr><th scope="row">Pts</th>{targetPts.map((p, t) => <td key={t} className="num"><b>{p}</b></td>)}<td colSpan={3} /></tr>}
-            <tr><th scope="row" colSpan={7}>{title} sub total</th><td className="num"><b>{sub.pts}</b></td></tr>
+            <tr><th scope="row" colSpan={targets.length + 3}>{title} sub total</th><td className="num"><b>{sub.pts}</b></td></tr>
           </tfoot>
         </table>
       </div>

@@ -72,7 +72,7 @@ export function buildDemoData(): DemoTables {
       staff_role: role, mil_email: `${handle}@example.mil`, personal_email: i % 3 === 0 ? `${handle}@example.com` : null,
       cell_phone: `555-${String(100 + i).slice(-3)}-${String(2000 + i * 113).slice(-4)}`,
       notes: i === 16 ? 'On orders until spring — back for next season.' : i === 19 ? 'Interested in rifle team captain role.' : null,
-      pistol_no: STATUS[i] === 'Active' || STATUS[i] === 'New' ? i + 1 : null, rifle_no: STATUS[i] === 'Active' && i < 20 ? 20 - i : null,
+      weapon_no: STATUS[i] === 'Active' || STATUS[i] === 'New' ? i + 1 : null,
       gov20_pistol: i < 6 || i === 12, gov20_rifle: i < 4 || i === 15, chiefs50: i < 3,
       eic_pistol: i === 0 ? 'gold' : i < 4 ? 'silver' : i < 8 ? 'bronze' : null,
       eic_rifle: i === 1 ? 'silver' : i < 5 ? 'bronze' : null,
@@ -81,7 +81,7 @@ export function buildDemoData(): DemoTables {
   });
   members.push({
     id: DEMO_GUEST_MEMBER_ID, last_name: 'Guest', first_name: 'Demo', rank: null, unit: null, duty_status: 'Civilian', team_status: 'Inactive',
-    staff_role: null, mil_email: null, personal_email: null, cell_phone: null, notes: 'View-only demo account.', pistol_no: null, rifle_no: null,
+    staff_role: null, mil_email: null, personal_email: null, cell_phone: null, notes: 'View-only demo account.', weapon_no: null,
     gov20_pistol: false, gov20_rifle: false, chiefs50: false, eic_pistol: null, eic_rifle: null, created_at: created,
   });
   const team = members.filter(m => m.id !== DEMO_GUEST_MEMBER_ID);
@@ -137,6 +137,10 @@ export function buildDemoData(): DemoTables {
       ammo_draw_556: shooting && (past || soon) ? between(10, 20) * 100 : null, ammo_draw_9mm: shooting && (past || soon) ? between(12, 25) * 100 : null,
       groupme_posted_at: past || soon ? at(p.d - 14).toISOString() : null,
       prep_vehicle_requested: shooting && (past || soon), prep_vehicle_confirmed: shooting && past,
+      what_to_expect: p.kind === 'match' ? 'Two days of shooting: pistol EIC and anti-body armor on day one, rifle EIC and reflexive fire on day two. Team van leaves the armory at 0500. Pack for cold, wet weather and bring snacks — lunch is on the line.'
+        : p.kind === 'tryout' ? 'A short safety brief, then a pistol and rifle course with a coach beside you. No experience needed — we supply weapons, ammo, eye and ear pro.'
+        : p.kind === 'practice' && !past ? 'Arrive 15 minutes early to help set up targets. Drills: holster draws, reloads and the Bill Drill on the timer.' : null,
+      vault_ids: [] as string[], rifles_out: [] as number[], rifles_in: [] as number[], pistols_in: [] as number[],
       created_at: at(p.d - 30).toISOString(),
     });
     for (const m of roster) {
@@ -174,6 +178,106 @@ export function buildDemoData(): DemoTables {
     });
   });
 
+
+  // ---- Weapons vault: who opened the vault, and which rifles/pistols went out and came back ----
+  const r2 = rng(2026);
+  const pick2 = <T,>(a: T[]) => a[Math.floor(r2() * a.length)];
+  const between2 = (lo: number, hi: number) => Math.round(lo + r2() * (hi - lo));
+  const weaponOf = new Map(team.map(m => [m.id as string, m.weapon_no as number | null]));
+  const RIFLE_DOWN = 22; // a rifle that's off being fixed
+  for (const e of events) {
+    const d = Math.round((new Date(`${e.start_date as string}T12:00:00`).getTime() - today.getTime()) / DAY);
+    const shooting = ['practice', 'match', 'qual', 'tryout'].includes(e.kind as string);
+    if (!shooting || d >= 21) continue;
+    e.vault_ids = [team[4].id as string, ...(r2() < 0.5 ? [team[8].id as string] : [])];
+    const going = attendance.filter(a => a.event_id === e.id && (a.status === 'attended' || a.status === 'planned'))
+      .map(a => weaponOf.get(a.member_id as string)).filter((n): n is number => typeof n === 'number' && n !== RIFLE_DOWN).sort((a, b) => a - b);
+    e.rifles_out = going;
+    // All 24 pistols go every time; past events had everything checked back in.
+    if (d < 0) { e.rifles_in = going; e.pistols_in = Array.from({ length: 24 }, (_, k) => k + 1); }
+  }
+
+  // ---- Ammo: types by DODIC, fiscal-year forecasts, and what each event requested and drew ----
+  const AMMO: [string, string, string, number, number][] = [
+    // nomenclature, DODIC, caliber, FY forecast, rounds per shooter at a practice
+    ['12 Gauge', 'A014', '12 ga', 4000, 0], ['7.62 M118LR', 'AA11', '7.62', 4000, 0], ['9mm Frang', 'AA16', '9mm', 16000, 100],
+    ['9mm M1152 Ball', 'AC20', '9mm', 10000, 50], ['5.56 Frang', 'AA40', '5.56', 18000, 120], ['5.56 855A1', 'AB57', '5.56', 8000, 40],
+  ];
+  const ammo_types: Row[] = AMMO.map(([nomenclature, dodic, caliber], i) => ({ id: uuid('00000000', 800 + i), nomenclature, dodic, caliber, sort: i + 1, active: true, created_at: created }));
+  const fyOf = (d: Date) => (d.getMonth() >= 9 ? d.getFullYear() + 1 : d.getFullYear());
+  const thisFy = fyOf(today);
+  const ammo_forecasts: Row[] = [];
+  for (const fy of [thisFy - 1, thisFy]) AMMO.forEach(([, , , rounds], i) => ammo_forecasts.push({ fiscal_year: fy, ammo_type_id: ammo_types[i].id, rounds: fy === thisFy ? rounds : Math.round(rounds * 0.9 / 1000) * 1000, updated_at: created }));
+  const event_ammo: Row[] = [];
+  let ammoN = 0;
+  for (const e of events) {
+    const d = Math.round((new Date(`${e.start_date as string}T12:00:00`).getTime() - today.getTime()) / DAY);
+    if (!['practice', 'match', 'qual'].includes(e.kind as string) || d >= 21) continue;
+    const shooters = Math.max(4, attendance.filter(a => a.event_id === e.id && a.status !== 'absent' && a.status !== 'excused').length);
+    const mult = e.kind === 'match' ? 2.5 : 1;
+    AMMO.forEach(([, , , , per], i) => {
+      let each = per;
+      if (e.kind === 'match' && i === 1) each = 60; // match rifle ammo
+      if (!each) return;
+      const requested = Math.round(shooters * each * mult / 50) * 50;
+      event_ammo.push({ id: uuid('00000000', 85000 + ammoN++), event_id: e.id, ammo_type_id: ammo_types[i].id, requested, drawn: d < 0 ? Math.max(0, requested - pick2([0, 0, 0, 50, 100])) : requested, created_at: created });
+    });
+  }
+
+  // ---- Out-of-service weapons ----
+  const weapons_out_of_service: Row[] = [
+    { weapon_type: 'rifle', weapon_no: RIFLE_DOWN, note: 'Bolt carrier group sent to the armorer — back in about 3 weeks.', marked_by: uuid('00000000', 204), marked_at: at(-6).toISOString() },
+  ];
+
+  // ---- Shooter Drills: Man Card, Bill Drill, 1-Reload-1 and Dot Torture scorecards ----
+  const drill_sessions: Row[] = [];
+  let drillN = 0;
+  const t = (lo: number, hi: number) => (lo + r2() * (hi - lo)).toFixed(2);
+  const practiceDays = events.filter(e => e.kind === 'practice' && (e.start_date as string) < iso(today)).slice(-5).map(e => e.start_date as string);
+  const drillers = active.filter(m => m.weapon_no).slice(0, 14);
+  for (const day of practiceDays) {
+    for (const m of drillers) {
+      if (r2() < 0.45) continue;
+      const skill = 1 - team.indexOf(m) / team.length;
+      const add = (drill: string, data: Row) => drill_sessions.push({ id: uuid('00000000', 95000 + drillN++), member_id: m.id, drill, shot_on: day, data, created_by: uuid('00000000', 200), created_at: `${day}T18:00:00.000Z`, updated_at: `${day}T18:00:00.000Z` });
+      const which = pick2(['man-card', 'bill-drill', 'one-reload-one', 'dot-torture']);
+      if (which === 'man-card') {
+        const pars = [1, 1.5, 1, 1, 2.5]; // Man Card stage par times
+        add('man-card', { mode: 'two', notes: '', attempts: pars.map(par => {
+          const first = { time: t(par * (0.75 - skill * 0.2), par * 1.3), hits: r2() < 0.6 + skill * 0.3 ? pick2(['A', 'A', 'B', 'C']) : 'D' };
+          const passed = Number(first.time) <= par && first.hits !== 'D';
+          return [first, passed ? { time: '', hits: '' } : { time: t(par * 0.7, par * 1.15), hits: pick2(['A', 'B', 'C', 'D']) }];
+        }) });
+      } else if (which === 'bill-drill') {
+        add('bill-drill', { start: 'holster', notes: '', runs: [0, 1, 2].map(() => ({ time: t(2.6 - skill, 4.2 - skill), hits: String(r2() < 0.4 + skill * 0.5 ? 6 : between2(4, 5)), draw: t(1.0 - skill * 0.2, 1.6) })) });
+      } else if (which === 'one-reload-one') {
+        const level = skill > 0.7 ? 'advanced' : skill > 0.4 ? 'intermediate' : 'beginner';
+        const parT = level === 'advanced' ? 3 : level === 'intermediate' ? 5 : 7;
+        add('one-reload-one', { start: 'low', level, distance: '7', notes: '', runs: [0, 1, 2].map(() => ({ time: t(parT * 0.8, parT * 1.2), shot1: pick2(['A', 'A', 'A', 'C']), shot2: pick2(['A', 'A', 'C', 'D']), reload: t(1.4, 2.6) })) });
+      } else {
+        const keys: [string, number][] = [['d1', 5], ['d2', 5], ['d34', 8], ['d5', 5], ['d67', 16], ['d8', 5], ['d910', 6]];
+        add('dot-torture', { distance: skill > 0.6 ? '7' : '5', notes: '', hits: Object.fromEntries(keys.map(([k, n]) => [k, String(Math.max(0, n - (r2() < 0.35 + skill * 0.5 ? 0 : between2(1, 2))))])) });
+      }
+    }
+  }
+
+  // ---- Scores shooters sent from the Match day scorecard, waiting for staff ----
+  const lastPractice = practiceDays[practiceDays.length - 1] ?? iso(at(-3));
+  const score_submissions: Row[] = [
+    [team[9], 'PISTOL_EIC', 176, 5, 'pending', -1], [team[13], 'RIFLE_RR', 162, 4, 'pending', -1], [team[18], 'PISTOL_EIC', 151, 2, 'pending', 0],
+    [team[11], 'PISTOL_AB', 158, 3, 'rejected', -8], [team[8], 'RIFLE_RR', 171, 6, 'approved', -9],
+  ].map(([m, course, total, x, status, ago], i) => {
+    const mem = m as Row; const when = at(ago as number);
+    return {
+      id: uuid('00000000', 96000 + i), member_id: mem.id, course_code: course, shot_on: status === 'pending' ? lastPractice : iso(at((ago as number) - 1)), session_label: 'Practice',
+      total, x_count: x, breakdown: null, notes: i === 2 ? 'Timer reset on stage 3 — re-shot it.' : null,
+      submitted_by: null, submitted_at: when.toISOString(), status,
+      reviewed_by: status === 'pending' ? null : uuid('00000000', 200), reviewed_at: status === 'pending' ? null : at((ago as number) + 1).toISOString(),
+      review_note: status === 'rejected' ? 'Wrong course — this was the Pistol EIC. Please resubmit under that course.' : null,
+      score_id: null,
+    };
+  });
+
   // ---- Accounts and access ----
   const profiles: Row[] = [
     { id: DEMO_GUEST_ID, email: 'guest@mtu-demo.example', display_name: 'Demo Guest', role: 'staff', approved: true, member_id: DEMO_GUEST_MEMBER_ID, created_at: at(-1).toISOString(), pending: false, pending_info: null, pending_notified: false, tutorial_done_at: at(-1).toISOString() },
@@ -184,6 +288,7 @@ export function buildDemoData(): DemoTables {
   const staff_duties: Row[] = [
     { email: team[6].mil_email, duty: 'vehicle', added_by: uuid('00000000', 200), created_at: created },
     { email: team[7].mil_email, duty: 'ammo', added_by: uuid('00000000', 200), created_at: created },
+    { email: team[8].mil_email, duty: 'vault', added_by: uuid('00000000', 200), created_at: created },
   ];
   const invites: Row[] = [
     { id: uuid('00000000', 300), token: 'demo-team-link-not-real-0001', note: 'Team sign-up link', member_id: null, created_by: uuid('00000000', 200), created_at: at(-3).toISOString(), expires_at: at(11).toISOString(), used_at: at(-1).toISOString(), used_by: null, multi_use: true, use_count: 3 },
@@ -222,6 +327,6 @@ export function buildDemoData(): DemoTables {
   return {
     members, member_compliance: compliance, events, attendance, courses: COURSES, scores, match_teams, match_team_members,
     profiles, staff_emails: staffEmails, invites, ranges, staff_duties, announcements, announcement_reads, support_tickets,
-    audit_log, resource_files: [],
+    audit_log, resource_files: [], drill_sessions, score_submissions, ammo_types, ammo_forecasts, event_ammo, weapons_out_of_service,
   };
 }
