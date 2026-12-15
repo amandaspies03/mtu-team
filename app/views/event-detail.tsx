@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { ArrowLeft, CalendarPlus, MessageCircle, ClipboardCopy, Mail, Search, Pencil, Plus, Printer, Trash2, UserPlus, X } from 'lucide-react';
+import { ArrowLeft, CalendarPlus, MessageCircle, ClipboardCopy, Mail, Search, Pencil, Printer, Trash2, UserPlus, X } from 'lucide-react';
 import { useTeam } from '../../lib/data';
 import { PREP_ITEMS, prepDone, type Attendance, type AttendanceStatus, type TeamEvent } from '../../lib/types';
 import { WeaponSelect } from './weapon-select';
@@ -11,6 +11,7 @@ import { EventForm } from './events';
 import { EmailComposer } from './email';
 import { downloadIcs } from '../../lib/ics';
 import { Empty, Modal, Rsvp, Tag } from './ui';
+import { TeamBuilder } from './team-builder';
 import { EventPocs } from './event-pocs';
 import { WeaponsPanel } from './event-weapons';
 import { AmmoLines, drawnByCaliber } from './event-ammo';
@@ -19,7 +20,7 @@ const STATUSES: AttendanceStatus[] = ['planned', 'attended', 'absent', 'excused'
 const goingRank = (s: AttendanceStatus) => (s === 'planned' || s === 'attended' ? 0 : s === 'excused' ? 1 : 2);
 
 export default function EventView({ id }: { id: string }) {
-  const { sb, me, isStaff, events, attendance, memberById, members, teams, teamMembers, reload, can, saveOrQueue, eventAmmo, ammoTypes } = useTeam();
+  const { sb, me, isStaff, events, attendance, memberById, members, teams, reload, can, saveOrQueue, eventAmmo, ammoTypes } = useTeam();
   const e = events.find(x => x.id === id);
   const [editing, setEditing] = useState(false), [adding, setAdding] = useState(false), [deleting, setDeleting] = useState(false), [emailing, setEmailing] = useState(false);
   const [aar, setAar] = useState<string | null>(null);
@@ -148,6 +149,8 @@ export default function EventView({ id }: { id: string }) {
 
       <WhatToExpect event={e} />
 
+      {(e.kind === 'match' || evTeams.length > 0) && <TeamBuilder event={e} />}
+
       {isPractice && isStaff && (
         <section className="panel prep">
           <div className="sectionTitle"><h2>Prep checklist</h2><span className="formNote">{prepDone(e) === PREP_ITEMS.length ? 'All set' : `${PREP_ITEMS.length - prepDone(e)} to go`}</span></div>
@@ -212,8 +215,6 @@ export default function EventView({ id }: { id: string }) {
           </table></div>
         )}
       </section>
-
-      {(e.kind === 'match' || evTeams.length > 0) && <MatchTeams eventId={e.id} />}
 
       <section className="panel">
         <div className="sectionTitle"><h2>After action / notes</h2>{isStaff && aar === null && <button className="noPrint" onClick={() => setAar(e.aar ?? '')}>{e.aar ? 'Edit' : 'Add AAR'}</button>}</div>
@@ -295,68 +296,6 @@ function AddShooters({ eventId, existing, past, members, onClose }: { eventId: s
       {err && <p className="alert">{err}</p>}
       <div className="formActions"><button className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={!picked.length || busy} onClick={save}>Add {picked.length || ''}</button></div>
     </Modal>
-  );
-}
-
-function MatchTeams({ eventId }: { eventId: string }) {
-  const { sb, isStaff, teams, teamMembers, memberById, attendance, members, reload } = useTeam();
-  const evTeams = teams.filter(t => t.event_id === eventId);
-  const [name, setName] = useState(''), [err, setErr] = useState('');
-  const pool = attendance.filter(a => a.event_id === eventId && a.status !== 'absent').map(a => a.member_id);
-  const assigned = new Set(teamMembers.filter(tm => evTeams.some(t => t.id === tm.team_id)).map(tm => tm.member_id));
-  const candidates = (pool.length ? members.filter(m => pool.includes(m.id)) : members.filter(m => ['Active', 'New'].includes(m.team_status))).filter(m => !assigned.has(m.id));
-
-  const run = async (p: PromiseLike<{ error: { message: string } | null }>) => { setErr(''); const { error } = await p; if (error) setErr(error.message); else await reload(); };
-  async function addTeam(e: React.FormEvent) {
-    e.preventDefault();
-    if (!name.trim()) return;
-    await run(sb.from('match_teams').insert({ event_id: eventId, name: name.trim() }));
-    setName('');
-  }
-
-  return (
-    <section className="panel">
-      <div className="sectionTitle"><h2>Match teams</h2></div>
-      {err && <p className="alert">{err}</p>}
-      {evTeams.length === 0 && <p className="formNote">No teams yet.{isStaff ? ' Create Team A, B… then assign shooters and a team captain.' : ''}</p>}
-      <div className="teamGrid">
-        {evTeams.map(t => {
-          const tms = teamMembers.filter(tm => tm.team_id === t.id);
-          return (
-            <div key={t.id} className="teamCard">
-              <div className="teamHead">
-                <h3>{t.name}{t.nickname && <small> “{t.nickname}”</small>}</h3>
-                {isStaff && <button className="iconBtn" aria-label="Delete team" onClick={() => run(sb.from('match_teams').delete().eq('id', t.id))}><Trash2 size={14} /></button>}
-              </div>
-              {isStaff && <input className="nick" defaultValue={t.nickname ?? ''} placeholder="Nickname (optional)" onBlur={x => x.target.value !== (t.nickname ?? '') && run(sb.from('match_teams').update({ nickname: x.target.value || null }).eq('id', t.id))} />}
-              <ul>
-                {tms.map(tm => (
-                  <li key={tm.member_id}>
-                    <span>{fullName(memberById(tm.member_id))}{t.captain_id === tm.member_id && <Tag tone="brass">TC</Tag>}</span>
-                    {isStaff && <span className="row">
-                      {t.captain_id !== tm.member_id && <button className="linkBtn" onClick={() => run(sb.from('match_teams').update({ captain_id: tm.member_id }).eq('id', t.id))}>Make TC</button>}
-                      <button className="iconBtn" aria-label="Remove from team" onClick={() => run(sb.from('match_team_members').delete().eq('team_id', t.id).eq('member_id', tm.member_id))}><X size={14} /></button>
-                    </span>}
-                  </li>
-                ))}
-              </ul>
-              {isStaff && candidates.length > 0 && (
-                <select value="" onChange={x => x.target.value && run(sb.from('match_team_members').insert({ team_id: t.id, member_id: x.target.value }))}>
-                  <option value="">+ Add shooter…</option>
-                  {candidates.map(m => <option key={m.id} value={m.id}>{fullName(m)}</option>)}
-                </select>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {isStaff && (
-        <form className="inlineForm noPrint" onSubmit={addTeam}>
-          <input value={name} onChange={x => setName(x.target.value)} placeholder={`Team ${String.fromCharCode(65 + evTeams.length)}`} />
-          <button className="secondary"><Plus size={15} /> Add team</button>
-        </form>
-      )}
-    </section>
   );
 }
 
