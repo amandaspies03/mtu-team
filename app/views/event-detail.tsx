@@ -38,6 +38,7 @@ export default function EventView({ id }: { id: string }) {
   const going = rows.filter(r => r.a.status === 'planned' || r.a.status === 'attended');
   const evTeams = teams.filter(t => t.event_id === e.id);
   const isPractice = e.kind === 'practice';
+  const hasAmmo = e.kind !== 'match'; // match ammo is provided at the match
   const drawn = drawnByCaliber(eventAmmo.filter(a => a.event_id === e.id), ammoTypes);
 
   async function saveEvent(change: Record<string, number | boolean | string | null>) {
@@ -144,7 +145,7 @@ export default function EventView({ id }: { id: string }) {
       <div className="stats">
         <div><strong>{going.length}</strong><span>{past ? 'on roster' : goingWord(e)}</span></div>
         {isPractice && isStaff && <div><strong>{prepDone(e)}/{PREP_ITEMS.length}</strong><span>prep done</span></div>}
-        {['5.56', '9mm'].map(c => <div key={c}><strong>{drawn.get(c)?.toLocaleString() ?? '—'}</strong><span>rds {c} drawn</span></div>)}
+        {hasAmmo && ['5.56', '9mm'].map(c => <div key={c}><strong>{drawn.get(c)?.toLocaleString() ?? '—'}</strong><span>rds {c} drawn</span></div>)}
       </div>
 
       <WhatToExpect event={e} />
@@ -183,10 +184,10 @@ export default function EventView({ id }: { id: string }) {
         </section>
       )}
 
-      <section className="panel">
+      {hasAmmo && <section className="panel">
         <div className="sectionTitle"><h2>Ammo</h2></div>
         <AmmoLines event={e} />
-      </section>
+      </section>}
 
       {isPractice && <WeaponsPanel event={e} />}
 
@@ -304,7 +305,7 @@ function DutyPanel({ event: e }: { event: TeamEvent }) {
   const { can, reload, saveOrQueue, members, attendance, memberById } = useTeam();
   const [err, setErr] = useState(''), [saving, setSaving] = useState(false);
   const isPractice = e.kind === 'practice';
-  const vehicle = can('vehicle') && isPractice, ammo = can('ammo');
+  const vehicle = can('vehicle') && isPractice, ammo = can('ammo') && e.kind !== 'match'; // match ammo is provided at the match
   if (!vehicle && !ammo) return null;
   async function save(changes: Record<string, boolean | number | string | null>) {
     setErr(''); setSaving(true);
