@@ -6,7 +6,7 @@ import { CalendarView, type CalMode } from './calendar-view';
 import { downloadIcs } from '../../lib/ics';
 import { useTeam } from '../../lib/data';
 import { EVENT_KINDS, PREP_ITEMS, prepDone, type TeamEvent } from '../../lib/types';
-import { eventRange, fiscalYear, kindLabel, todayISO } from '../../lib/util';
+import { eventRange, fiscalYear, goingWord, kindLabel, todayISO } from '../../lib/util';
 import { go } from '../app-shell';
 import { groupme } from '../../lib/groupme';
 import { Empty, Modal, PageTitle, Rsvp, Tag } from './ui';
@@ -102,7 +102,7 @@ export default function Events() {
       <div className="rowEnd">
       <Tag tone={kindTone[e.kind]}>{kindLabel[e.kind]}</Tag>
       {!isPast && isStaff && e.kind === 'practice' && <Tag tone={prepDone(e) === PREP_ITEMS.length ? 'good' : 'warn'}>Prep {prepDone(e)}/{PREP_ITEMS.length}</Tag>}
-      {isStaff ? (isPast ? <Tag>{count(e, 'attended')} attended</Tag> : <><Tag tone="info">{count(e, 'planned')} going</Tag><span onClick={x => x.stopPropagation()}><Rsvp event={e} /></span></>)
+      {isStaff ? (isPast ? <Tag>{count(e, 'attended')} attended</Tag> : <><Tag tone="info">{count(e, 'planned')} {goingWord(e)}</Tag><span onClick={x => x.stopPropagation()}><Rsvp event={e} /></span></>)
         : isPast ? (count(e, 'attended') ? <Tag tone="good">You attended</Tag> : null) : <span onClick={x => x.stopPropagation()}><Rsvp event={e} /></span>}
       </div>
     </div>
@@ -111,7 +111,7 @@ export default function Events() {
   return (
     <div>
       <PageTitle eyebrow="SCHEDULE" title="Calendar" actions={<>{upcoming.length > 0 && <button className="secondary" onClick={() => downloadIcs('MTU upcoming events.ics', upcoming)}><CalendarPlus size={15} /> Add all upcoming to my calendar</button>}{isStaff && <button className="primary" onClick={() => setAdding('')}><Plus size={15} /> Add event</button>}</>}>
-        {isStaff ? 'Practices, tryouts and matches. Open one to see who’s going, run the practice prep checklist, and log the ammo drawn.' : 'Upcoming practices, tryouts and matches. RSVP here or open one for details.'}
+        {isStaff ? 'Practices, tryouts and matches. Open one to see who’s going or volunteered, run the practice prep checklist, and log the ammo drawn.' : 'Upcoming practices, tryouts and matches. RSVP or volunteer here, or open one for details.'}
       </PageTitle>
       <div className="filters">
         <label><select value={kind} onChange={e => setKind(e.target.value)}><option value="">All types</option>{EVENT_KINDS.map(k => <option key={k} value={k}>{kindLabel[k]}</option>)}</select></label>

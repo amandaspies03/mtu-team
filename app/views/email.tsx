@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Copy, Mail } from 'lucide-react';
 import { useTeam } from '../../lib/data';
 import type { Member, TeamEvent } from '../../lib/types';
-import { displayName, eventRange, fullName, kindLabel } from '../../lib/util';
+import { displayName, eventRange, fullName, isVolunteer, kindLabel } from '../../lib/util';
 import { Modal } from './ui';
 
 type Template = 'reminder' | 'roster' | 'blank';
@@ -68,7 +68,7 @@ export function EmailComposer({ event, onClose }: { event?: TeamEvent; onClose: 
           </label>
           <label>Send to
             <select value={audience} onChange={e => setAudience(e.target.value as Audience)}>
-              {event && <option value="going">Shooters going ({going.length})</option>}
+              {event && <option value="going">{isVolunteer(event) ? 'Volunteers' : 'Shooters going'} ({going.length})</option>}
               <option value="team">Current team: Active, New, Tryout</option>
               <option value="everyone">Everyone except inactive</option>
             </select>
@@ -105,16 +105,17 @@ function buildDraft(t: Template, e: TeamEvent | undefined, going: { a: { transpo
   const when = eventRange(e);
   const where = e.location ? `\nLocation: ${e.location}` : '';
   const plan = e.notes ? `\n\nPlan:\n${e.notes}` : '';
+  const vol = isVolunteer(e);
   if (t === 'roster') {
     const list = going.map(({ a, m }) => `- ${m ? displayName(m) : 'Unknown'}${m?.weapon_no ? ` | Weapon #${m.weapon_no}` : ''}${a.transport ? ` | ${a.transport}` : ''}`).join('\n');
     return {
-      subject: `184th MTU ${kindLabel[e.kind]} Roster: ${when}`,
-      body: `Team,\n\nHere is the roster for ${e.title} on ${when}.${where}\n\n${list || '(No one on the roster yet)'}${plan}\n\nIf you're not on this list and plan to attend, or you can no longer make it, let me know ASAP.${sign}`,
+      subject: `184th MTU ${kindLabel[e.kind]} ${vol ? 'Volunteers' : 'Roster'}: ${when}`,
+      body: `Team,\n\n${vol ? 'Here is who has volunteered' : 'Here is the roster'} for ${e.title} on ${when}.${where}\n\n${list || (vol ? '(No volunteers yet)' : '(No one on the roster yet)')}${plan}\n\n${vol ? `Slots are limited, so staff will pick the teams from this list. If you want to shoot and aren't on it, volunteer on the team site (${site}). If you can no longer make it, let me know ASAP.` : `If you're not on this list and plan to attend, or you can no longer make it, let me know ASAP.`}${sign}`,
     };
   }
   return {
     subject: `Reminder: MTU ${kindLabel[e.kind]} ${when}`,
-    body: `Team,\n\nReminder: ${e.title} is on ${when}.${where}${plan}\n\nPlease RSVP on the team site (${site}) so we can plan ammo and transportation.${sign}`,
+    body: `Team,\n\nReminder: ${e.title} is on ${when}.${where}${plan}\n\n${vol ? `If you want to shoot, tap "I volunteer" on the team site (${site}). Slots are limited, so staff will pick the teams from the volunteers.` : `Please RSVP on the team site (${site}) so we can plan ammo and transportation.`}${sign}`,
   };
 }
 

@@ -28,6 +28,7 @@ The post includes the date, location and an RSVP link back to the event.
 When anyone taps **I'm going** (or switches from going to **Can't make it**), the site posts a short
 note like "✅ SrA Jones is going to MTU Practice (19 NOV 2026)" to the **MTU Staff** GroupMe group so the
 NCOIC sees it. This uses a separate variable, `GROUPME_STAFF_BOT_ID` (bot "MTU RSVPs" in "MTU Staff").
+For matches the button says **I volunteer** and the note reads "🙋 SrA Jones volunteered for …".
 The RSVP button calls `/api/groupme` with `type: 'rsvp'` (see `Rsvp` in `app/views/ui.tsx`). If the
 variable is empty, RSVPs still work and no alert is sent.
 

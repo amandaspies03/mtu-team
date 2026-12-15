@@ -90,3 +90,8 @@ export function formatPhone(input: string) {
   return `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`;
 }
 export const PHONE_PATTERN = '\\d{3}-\\d{3}-\\d{4}';
+
+/** Matches have limited slots, so shooters volunteer and staff build teams from that list. Everything else is a plain "going".
+ *  Both are stored as attendance status 'planned'; only the wording differs. */
+export const isVolunteer = (e: { kind: string }) => e.kind === 'match';
+export const goingWord = (e: { kind: string }) => (isVolunteer(e) ? 'volunteered' : 'going');

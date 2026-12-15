@@ -228,7 +228,7 @@ function Workspace() {
       </aside>
       <main>
         <OfflineBanner />
-        {DEMO && <div className="previewBar demoBar"><Eye size={16} /><span><b>View-only demo.</b> Everyone and everything here is made up. Look around freely — nothing you change will be saved.</span></div>}
+        {DEMO && <div className="previewBar demoBar"><Eye size={16} /><span><b>Preview with made-up data.</b> Try I volunteer and the Team builder. Refresh the page to start over.</span></div>}
         {!DEMO && process.env.NEXT_PUBLIC_DEPLOY_ENV === 'preview' && <div className="testBanner"><b>Test version.</b> Changes here save to the real team data.</div>}
         {previewShooter && <div className="previewBar"><Eye size={16} /><span><b>Shooter view.</b> This is what a shooter sees. Anything you change still saves to your real account.</span><button onClick={() => setPreviewShooter(false)}>Back to staff view</button></div>}
         {error && <div className="alert">Couldn’t load team data: {error} <button onClick={reload}>Retry</button></div>}

@@ -2,7 +2,7 @@
 // Reads come from the made-up data in ./data. Every write is refused, so nothing can be changed,
 // and there is no connection to the real team database at all.
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { buildDemoData, DEMO_GUEST_ID, type DemoTables } from './data';
+import { buildDemoData, DEMO_GUEST_ID, DEMO_GUEST_MEMBER_ID, type DemoTables } from './data';
 
 export const DEMO_MESSAGE = 'This is a view-only demo — changes aren’t saved.';
 const refused = () => ({ data: null, error: { message: DEMO_MESSAGE, code: '42501', details: null, hint: null }, count: null, status: 403, statusText: 'Forbidden' });
@@ -19,7 +19,7 @@ class Query implements PromiseLike<unknown> {
   private cols: string[] | null = null;
   private max: number | null = null;
   private one: 'single' | 'maybe' | null = null;
-  private write = false;
+  private write = false; private op: any = null;
   constructor(private table: string) {}
 
   select(cols = '*') { if (cols.trim() !== '*') this.cols = cols.split(',').map(c => c.trim()).filter(Boolean); return this; }
@@ -33,13 +33,26 @@ class Query implements PromiseLike<unknown> {
   limit(n: number) { this.max = n; return this; }
   single() { this.one = 'single'; return this; }
   maybeSingle() { this.one = 'maybe'; return this; }
-  insert() { this.write = true; return this; }
-  update() { this.write = true; return this; }
+  insert(v?: any) { this.write = true; this.op = ['insert', v]; return this; }
+  update(v?: any) { this.write = true; this.op = ['update', v]; return this; }
   upsert() { this.write = true; return this; }
-  delete() { this.write = true; return this; }
+  delete(v?: any) { this.write = true; this.op = ['delete', v]; return this; }
 
   private run() {
     // Marking announcements read isn't a real change; let it "succeed" (nothing is stored) so the page doesn't complain.
+    // Preview only: match teams and attendance change in this tab's memory, until the page is refreshed.
+    if (this.write && this.op && ['match_teams', 'match_team_members', 'attendance'].includes(this.table)) {
+      const t = db() as any, hit = (r: Row) => this.filters.every(f => f(r));
+      const base = this.table === 'match_teams' ? { nickname: null, captain_id: null } : this.table === 'attendance' ? { transport: null, note: null } : {};
+      if (this.op[0] === 'insert') [this.op[1]].flat().forEach((r: Row) => t[this.table].push({ ...(this.table === 'match_team_members' ? {} : { id: crypto.randomUUID() }), ...base, ...r }));
+      else if (this.op[0] === 'update') t[this.table].filter(hit).forEach((r: Row) => Object.assign(r, this.op[1]));
+      else {
+        const gone = t[this.table].filter(hit).map((r: Row) => r.id);
+        t[this.table] = t[this.table].filter((r: Row) => !hit(r));
+        if (this.table === 'match_teams') t.match_team_members = t.match_team_members.filter((r: Row) => !gone.includes(r.team_id));
+      }
+      return ok(null);
+    }
     if (this.write) return this.table === 'announcement_reads' ? ok(null) : refused();
     let rows = [...(db()[this.table] ?? [])].filter(r => this.filters.every(f => f(r)));
     if (this.sorts.length) rows.sort((a, b) => {
@@ -74,6 +87,11 @@ function rpc(name: string, args: Record<string, unknown> = {}): PromiseLike<unkn
   const d = db();
   const answer = (() => {
     switch (name) {
+      case 'rsvp': {
+        const at = d.attendance as any[], mine = at.find(x => x.event_id === args.p_event && x.member_id === DEMO_GUEST_MEMBER_ID);
+        if (mine) mine.status = 'planned'; else at.push({ id: crypto.randomUUID(), event_id: args.p_event, member_id: DEMO_GUEST_MEMBER_ID, status: 'planned', transport: null, note: null });
+        return ok(null);
+      }
       case 'event_staff_details': return ok(d.events.map(e => Object.fromEntries(STAFF_FIELDS.map(k => [k, e[k] ?? null]))));
       case 'event_duty_details': return ok([]);
       case 'my_duties': return ok([]);
@@ -107,7 +125,7 @@ const makeSession = () => ({
   access_token: 'demo', refresh_token: 'demo', token_type: 'bearer', expires_in: 86_400, expires_at: Math.floor(Date.now() / 1000) + 86_400,
   user: { id: DEMO_GUEST_ID, email: guestEmail(), aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() },
 });
-const readSession = () => { try { return localStorage.getItem(KEY) ? makeSession() : null; } catch { return null; } };
+const readSession = () => { return makeSession(); };
 const emit = (event: string) => { const s = readSession(); listeners.forEach(l => l(event, s)); };
 
 async function sha256(text: string) {

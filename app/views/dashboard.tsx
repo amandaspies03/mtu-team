@@ -1,7 +1,7 @@
 'use client';
 import { AlertTriangle, ArrowRight, CalendarDays, ClipboardCheck, Target, Users } from 'lucide-react';
 import { useTeam } from '../../lib/data';
-import { complianceIssues, daysUntil, displayName, eventRange, fiscalYear, fullName, kindLabel, milDate, scoreText, todayISO } from '../../lib/util';
+import { complianceIssues, daysUntil, displayName, eventRange, fiscalYear, fullName, goingWord, isVolunteer, kindLabel, milDate, scoreText, todayISO } from '../../lib/util';
 import { PREP_ITEMS, prepDone } from '../../lib/types';
 import { go } from '../app-shell';
 import { Empty, Rsvp, Tag } from './ui';
@@ -72,7 +72,7 @@ export default function Dashboard() {
             <div className="row">
               <button className="primary" onClick={() => go('event', next.id)}>Open {kindLabel[next.kind].toLowerCase()}</button>
               <Rsvp event={next} />
-              {isStaff && <span className="formNote">{attendance.filter(a => a.event_id === next.id && a.status === 'planned').length} planning to attend</span>}
+              {isStaff && <span className="formNote">{attendance.filter(a => a.event_id === next.id && a.status === 'planned').length} {isVolunteer(next) ? 'volunteered' : 'planning to attend'}</span>}
             </div>
           </div>
         </div>
@@ -109,7 +109,7 @@ export default function Dashboard() {
               <button key={e.id} className="listRow" onClick={() => go('event', e.id)}>
                 <div className="dateBlock"><b>{e.start_date.slice(8)}</b><span>{new Date(e.start_date + 'T12:00').toLocaleString('en-US', { month: 'short' }).toUpperCase()}</span></div>
                 <div className="grow"><strong>{e.title}</strong><small>{kindLabel[e.kind]}{e.location ? ` · ${e.location}` : ''}</small></div>
-                {isStaff ? <Tag>{planned} going</Tag> : mineA && mineA.status !== 'absent' ? <Tag tone={mineA.status === 'planned' ? 'info' : 'neutral'}>{mineA.status === 'planned' ? 'You’re going' : mineA.status}</Tag> : <Tag>No RSVP</Tag>}
+                {isStaff ? <Tag>{planned} {goingWord(e)}</Tag> : mineA && mineA.status !== 'absent' ? <Tag tone={mineA.status === 'planned' ? 'info' : 'neutral'}>{mineA.status === 'planned' ? (isVolunteer(e) ? 'You volunteered' : 'You’re going') : mineA.status}</Tag> : <Tag>No RSVP</Tag>}
               </button>
             );
           })}
