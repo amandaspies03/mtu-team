@@ -3,7 +3,7 @@ import { AwardsSelect } from './awards-select';
 import { useState } from 'react';
 import { ArrowLeft, Mail, Pencil, Phone, Trash2 } from 'lucide-react';
 import { useTeam } from '../../lib/data';
-import { displayName, eventRange, expiryState, formatPhone, kindLabel, milDate, PHONE_PATTERN, scoreText } from '../../lib/util';
+import { displayName, eventRange, expiryState, formatPhone, isVolunteer, kindLabel, milDate, PHONE_PATTERN, scoreText } from '../../lib/util';
 import { go } from '../app-shell';
 import { ComplianceForm, MemberForm } from './member-form';
 import { Empty, ExpiryTag, Modal, Sparkline, Tag } from './ui';
@@ -114,7 +114,7 @@ export default function MemberView({ id }: { id: string }) {
             <tbody>{att.map(({ a, e }) => (
               <tr key={a.id} className="clickable" onClick={() => go('event', e.id)}>
                 <td>{eventRange(e)}</td><td>{e.title} <small className="sub">{kindLabel[e.kind]}</small></td>
-                <td><Tag tone={a.status === 'attended' ? 'good' : a.status === 'planned' ? 'info' : 'neutral'}>{a.status}</Tag></td>
+                <td><Tag tone={a.status === 'attended' ? 'good' : a.status === 'planned' ? 'info' : 'neutral'}>{a.status === 'planned' && isVolunteer(e) ? 'volunteered' : a.status}</Tag></td>
                 <td>{[a.transport, a.note].filter(Boolean).join(' · ')}</td>
               </tr>))}</tbody>
           </table></div>

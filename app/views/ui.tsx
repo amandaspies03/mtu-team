@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { ExpiryState } from '../../lib/util';
-import { milDate, daysUntil } from '../../lib/util';
+import { milDate, daysUntil, goingWord, isVolunteer } from '../../lib/util';
 import { useTeam } from '../../lib/data';
 import type { TeamEvent } from '../../lib/types';
 
@@ -62,7 +62,7 @@ export function Sparkline({ values, max }: { values: number[]; max?: number | nu
   );
 }
 
-/** Lets a shooter say they're coming. That's all a shooter can set (the rsvp() database function refuses
+/** Lets a shooter say they're coming (practices) or volunteer (matches, where staff pick the teams). That's all a shooter can set (the rsvp() database function refuses
  *  anything else); staff change attendance on the event page. */
 export function Rsvp({ event }: { event: TeamEvent }) {
   const { me, attendance, reload, saveOrQueue } = useTeam();
@@ -71,13 +71,14 @@ export function Rsvp({ event }: { event: TeamEvent }) {
   const [queued, setQueued] = useState(false);
   if (!me.member_id) return <span className="formNote">Ask staff to link your account to the roster to RSVP.</span>;
   const mine = attendance.find(a => a.event_id === event.id && a.member_id === me.member_id);
+  const vol = isVolunteer(event);
   const locked = mine && (mine.status === 'attended' || mine.status === 'excused');
   async function set(status: 'planned') {
     setBusy(true); setErr(''); setQueued(false);
     const previous = mine?.status ?? null;
     try {
       // Sends now (and alerts the NCOIC/staff GroupMe), or waits on this phone until there's signal.
-      const r = await saveOrQueue({ kind: 'rsvp', label: `RSVP: going · ${event.title}`, eventId: event.id, status, previous, memberId: me.member_id! });
+      const r = await saveOrQueue({ kind: 'rsvp', label: `RSVP: ${goingWord(event)} · ${event.title}`, eventId: event.id, status, previous, memberId: me.member_id! });
       if (r === 'sent') await reload(); else setQueued(true);
     } catch (e) { setErr((e as { message?: string }).message ?? 'Couldn’t save your RSVP.'); }
     setBusy(false);
@@ -86,8 +87,8 @@ export function Rsvp({ event }: { event: TeamEvent }) {
   return (
     <div className="rsvp">
       {mine?.status === 'planned'
-        ? <span className="chip on" aria-label="You’re going">✓ Going</span>
-        : <button className="chip" disabled={busy} onClick={() => set('planned')}>I’m going</button>}
+        ? <span className="chip on" aria-label={vol ? 'You volunteered' : 'You’re going'}>✓ {vol ? 'Volunteered' : 'Going'}</span>
+        : <button className="chip" disabled={busy} onClick={() => set('planned')}>{vol ? 'I volunteer' : 'I’m going'}</button>}
       {err && <span className="formNote error">{err}</span>}
       {queued && <span className="formNote queuedNote">Saved on this phone. Sends when you have signal.</span>}
     </div>

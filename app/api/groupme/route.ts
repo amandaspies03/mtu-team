@@ -123,13 +123,13 @@ export async function POST(req: Request) {
     if (!staffBot || !me.member_id) return Response.json({ ok: false, skipped: true });
     const [{ data: a }, { data: ev }, { data: m }] = await Promise.all([
       sb.from('attendance').select('status').eq('event_id', body.eventId).eq('member_id', me.member_id).single(),
-      sb.from('events').select('title, start_date').eq('id', body.eventId).single(),
+      sb.from('events').select('title, start_date, kind').eq('id', body.eventId).single(),
       sb.from('members').select('rank, first_name, last_name').eq('id', me.member_id).single(),
     ]);
     if (!a || !ev || !m) return Response.json({ ok: false, skipped: true });
     const who = [m.rank, m.first_name, m.last_name].filter(Boolean).join(' ');
     let text = '';
-    if (a.status === 'planned') text = `✅ ${who} is going to ${ev.title} (${mil(ev.start_date)}).`;
+    if (a.status === 'planned') text = ev.kind === 'match' ? `🙋 ${who} volunteered for ${ev.title} (${mil(ev.start_date)}).` : `✅ ${who} is going to ${ev.title} (${mil(ev.start_date)}).`;
     else if (a.status === 'absent' && body.previous === 'planned') text = `❌ ${who} can no longer make ${ev.title} (${mil(ev.start_date)}).`;
     if (!text) return Response.json({ ok: false, skipped: true });
     const res = await post(staffBot, text);
@@ -172,7 +172,7 @@ export async function POST(req: Request) {
   const text = [
     `📅 New ${KIND[e.kind] ?? 'event'}: ${e.title}`,
     `${when}${e.location ? ` · ${e.location}` : ''}`,
-    `Tap to RSVP (I'm going): ${origin}/#event/${e.id}`,
+    `${e.kind === 'match' ? 'Want to shoot? Tap to volunteer' : "Tap to RSVP (I'm going)"}: ${origin}/#event/${e.id}`,
   ].join('\n').slice(0, 1000);
 
   const res = await post(botId, text);

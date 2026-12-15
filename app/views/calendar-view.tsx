@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, MapPin, Plus } from 'lucide-react';
 import { useTeam } from '../../lib/data';
 import type { TeamEvent } from '../../lib/types';
-import { eventRange, kindLabel, todayISO } from '../../lib/util';
+import { eventRange, goingWord, kindLabel, todayISO } from '../../lib/util';
 import { go } from '../app-shell';
 import { Tag } from './ui';
 
@@ -122,7 +122,7 @@ export function CalendarView({ events, mode, cursor, setCursor, setMode, onAdd }
                   <h3>{e.title}</h3>
                   {e.location && <p><MapPin size={13} /> {e.location}</p>}
                   {e.notes && <p className="pre dayNotes">{e.notes}</p>}
-                  {isStaff && <small>{going} {e.start_date < today ? 'on roster' : 'going'}</small>}
+                  {isStaff && <small>{going} {e.start_date < today ? 'on roster' : goingWord(e)}</small>}
                 </button>
               );
             })}

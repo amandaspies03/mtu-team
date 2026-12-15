@@ -5,7 +5,7 @@ import { useTeam } from '../../lib/data';
 import { PREP_ITEMS, prepDone, type Attendance, type AttendanceStatus, type TeamEvent } from '../../lib/types';
 import { WeaponSelect } from './weapon-select';
 import { groupme } from '../../lib/groupme';
-import { displayName, eventRange, fullName, kindLabel, todayISO } from '../../lib/util';
+import { displayName, eventRange, fullName, goingWord, isVolunteer, kindLabel, todayISO } from '../../lib/util';
 import { go } from '../app-shell';
 import { EventForm } from './events';
 import { EmailComposer } from './email';
@@ -101,14 +101,14 @@ export default function EventView({ id }: { id: string }) {
             {!past && <button className="secondary" onClick={() => downloadIcs(`MTU ${e.title} ${e.start_date}.ics`, [e])}><CalendarPlus size={15} /> Add to calendar</button>}
           </div>
         </div>
-        {!past && me.member_id && <div className="rsvpCard"><div><b>Are you going?</b><span>{kindLabel[e.kind]} · {eventRange(e)}</span></div><Rsvp event={e} /></div>}
+        {!past && me.member_id && <div className="rsvpCard"><div><b>{isVolunteer(e) ? 'Want to shoot this match?' : 'Are you going?'}</b><span>{kindLabel[e.kind]} · {eventRange(e)}</span>{isVolunteer(e) && <span>Slots are limited. Staff pick the teams from the volunteers.</span>}</div><Rsvp event={e} /></div>}
         <WhatToExpect event={e} />
         {(can('vehicle') || can('ammo')) && <DutyPanel event={e} />}
         {e.kind === 'practice' && can('vault') && <WeaponsPanel event={e} />}
         <section className="panel">
           <div className="sectionTitle"><h2>Your details</h2></div>
           <dl className="facts">
-            <dt>Your status</dt><dd>{mine && mine.a.status !== 'absent' ? (mine.a.status === 'planned' ? 'Going' : mine.a.status === 'attended' ? 'Attended' : 'Excused') : past ? 'Not on the roster' : 'No RSVP yet'}</dd>
+            <dt>Your status</dt><dd>{mine && mine.a.status !== 'absent' ? (mine.a.status === 'planned' ? (isVolunteer(e) ? 'Volunteered' : 'Going') : mine.a.status === 'attended' ? 'Attended' : 'Excused') : past ? 'Not on the roster' : 'No RSVP yet'}</dd>
             {myWeapon != null && <><dt>Your weapon #</dt><dd>#{myWeapon}</dd></>}
           </dl>
         </section>
@@ -130,18 +130,18 @@ export default function EventView({ id }: { id: string }) {
           {isStaff && !past && <button className="secondary" disabled={posting} onClick={postToGroupMe}><MessageCircle size={15} /> {posting ? 'Posting…' : e.groupme_posted_at ? 'Post to GroupMe again' : 'Post to GroupMe'}</button>}
           {isStaff && <button className="secondary" onClick={() => setEmailing(true)}><Mail size={15} /> Email</button>}
           {!past && <button className="secondary" onClick={() => downloadIcs(`MTU ${e.title} ${e.start_date}.ics`, [e])}><CalendarPlus size={15} /> Add to calendar</button>}
-          <button className="secondary" onClick={copyRoster}><ClipboardCopy size={15} /> {copied ? 'Copied' : 'Copy roster'}</button>
+          <button className="secondary" onClick={copyRoster}><ClipboardCopy size={15} /> {copied ? 'Copied' : isVolunteer(e) && !past ? 'Copy volunteers' : 'Copy roster'}</button>
           <button className="secondary" onClick={() => window.print()}><Printer size={15} /> Print</button>
           {isStaff && <button className="secondary" onClick={() => setEditing(true)}><Pencil size={15} /> Edit</button>}
           {isStaff && <button className="secondary danger" onClick={() => setDeleting(true)}><Trash2 size={15} /></button>}
         </div>
       </div>
-      {!past && me.member_id && <div className="rsvpCard"><div><b>Are you going?</b><span>{kindLabel[e.kind]} · {eventRange(e)}</span></div><Rsvp event={e} /></div>}
+      {!past && me.member_id && <div className="rsvpCard"><div><b>{isVolunteer(e) ? 'Want to shoot this match?' : 'Are you going?'}</b><span>{kindLabel[e.kind]} · {eventRange(e)}</span>{isVolunteer(e) && <span>Slots are limited. Staff pick the teams from the volunteers.</span>}</div><Rsvp event={e} /></div>}
       {err && <p className="alert">{err}</p>}
       {isStaff && (posted || e.groupme_posted_at) && <p className="formNote">{posted || `Posted to GroupMe ${new Date(e.groupme_posted_at!).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}.`}</p>}
 
       <div className="stats">
-        <div><strong>{going.length}</strong><span>{past ? 'on roster' : 'going'}</span></div>
+        <div><strong>{going.length}</strong><span>{past ? 'on roster' : goingWord(e)}</span></div>
         {isPractice && isStaff && <div><strong>{prepDone(e)}/{PREP_ITEMS.length}</strong><span>prep done</span></div>}
         {['5.56', '9mm'].map(c => <div key={c}><strong>{drawn.get(c)?.toLocaleString() ?? '—'}</strong><span>rds {c} drawn</span></div>)}
       </div>
@@ -190,14 +190,14 @@ export default function EventView({ id }: { id: string }) {
       {e.notes && <section className="panel"><div className="sectionTitle"><h2>Plan</h2></div><p className="pre">{e.notes}</p></section>}
 
       <section className="panel">
-        <div className="sectionTitle"><h2>Roster</h2><div className="row">{isStaff && <button className="noPrint" onClick={() => setAdding(true)}><UserPlus size={15} /> Add shooters</button>}</div></div>
-        {rows.length === 0 ? <Empty title="No one on the roster yet">{isStaff ? 'Add shooters, or have them RSVP from their dashboard.' : 'Be the first to RSVP.'}</Empty> : (
+        <div className="sectionTitle"><h2>{isVolunteer(e) && !past ? 'Volunteers' : 'Roster'}</h2><div className="row">{isStaff && <button className="noPrint" onClick={() => setAdding(true)}><UserPlus size={15} /> Add shooters</button>}</div></div>
+        {rows.length === 0 ? <Empty title={isVolunteer(e) && !past ? 'No volunteers yet' : 'No one on the roster yet'}>{isStaff ? (isVolunteer(e) ? 'Add shooters, or have them volunteer from their dashboard.' : 'Add shooters, or have them RSVP from their dashboard.') : 'Be the first to RSVP.'}</Empty> : (
           <div className="tableWrap"><table className="attTable">
             <thead><tr><th>Shooter</th><th>Status</th>{isPractice && <th>Weapon #</th>}<th>Transport / duty</th><th>Note</th>{isStaff && <th className="noPrint" />}</tr></thead>
             <tbody>{rows.map(({ a, m }) => isStaff ? (
               <tr key={a.id}>
                 <td><a href={`#member/${a.member_id}`}>{fullName(m)}</a>{m?.unit && <small className="sub">{m.unit}</small>}</td>
-                <td><select value={a.status} onChange={x => patch(a, { status: x.target.value as AttendanceStatus })}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select></td>
+                <td><select value={a.status} onChange={x => patch(a, { status: x.target.value as AttendanceStatus })}>{STATUSES.map(s => <option key={s} value={s}>{s === 'planned' && isVolunteer(e) ? 'volunteered' : s}</option>)}</select></td>
                 {isPractice && <td>{m ? <WeaponSelect member={m} /> : '—'}</td>}
                 <td><input defaultValue={a.transport ?? ''} placeholder="Van, POV, ammo truck…" onBlur={x => x.target.value !== (a.transport ?? '') && patch(a, { transport: x.target.value || null })} /></td>
                 <td><input defaultValue={a.note ?? ''} onBlur={x => x.target.value !== (a.note ?? '') && patch(a, { note: x.target.value || null })} /></td>
